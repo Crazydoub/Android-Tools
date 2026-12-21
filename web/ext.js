@@ -212,6 +212,45 @@ PAGE.auto = async (body) => {
         h('button', { class: 'small danger', onclick: async () => { await api('/api/auto/task/delete', { id: t.id }); route(); } }, 'Supprimer'))) : [h('div', { class: 'empty' }, 'Aucune tâche planifiée.')])));
 };
 
+/* ======================= SMS et e-mails ======================= */
+PAGE.comm = async (body) => {
+  const apps = await api('/api/comm/apps'); const tab = h('div', { class: 'seg', role: 'group', 'aria-label': 'Type' }); const inner = h('div', {});
+  let cur = localStorage.getItem('ctab') || 'sms';
+  const appSel = (list, lab) => h('select', { 'aria-label': lab }, h('option', { value: '' }, list.length ? 'Application par défaut' : 'Aucune application détectée'), ...list.map((a) => h('option', { value: a.pkg, selected: !!a.default }, a.name + (a.default ? ' (par défaut)' : ''))));
+  const SMS = async () => {
+    const sel = appSel(apps.sms, 'Application SMS'); const num = h('input', { type: 'tel', placeholder: 'Numéro (ex. +33612345678)', 'aria-label': 'Numéro' }); const txt = h('textarea', { placeholder: 'Votre message…', 'aria-label': 'Message' });
+    const conv = h('div', { class: 'list card', style: 'padding:6px;max-height:60vh;overflow:auto' }); const thread = h('div', { class: 'card', style: 'max-height:60vh;overflow:auto' }, h('div', { class: 'empty' }, 'Choisissez une conversation.'));
+    let data = null; const d = (t) => new Date(t).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+    const open = (c) => { num.value = c.address; thread.replaceChildren(h('h3', {}, c.address), ...data.messages.filter((m) => m.address === c.address).reverse().map((m) =>
+      h('div', { class: 'item', style: 'flex-direction:column;align-items:' + (m.type === 1 ? 'flex-start' : 'flex-end') }, h('div', { style: 'max-width:80%;padding:8px 12px;border-radius:14px;background:' + (m.type === 1 ? 'var(--panel2)' : 'var(--accent)') + ';color:' + (m.type === 1 ? 'var(--text)' : '#fff') + ';white-space:pre-wrap' }, m.body), h('small', {}, d(m.date) + ' · ' + m.kind)))); thread.scrollTop = thread.scrollHeight; };
+    const load = async () => { try { data = await api('/api/sms?box=all&limit=300'); } catch (e) { return fail(e); }
+      conv.replaceChildren(...(data.conversations.length ? data.conversations.map((c) => h('button', { class: 'item', style: 'width:100%;text-align:left;border:0', onclick: () => open(c) }, h('div', { class: 'avatar', 'aria-hidden': 'true' }, '💬'),
+        h('div', { class: 'grow' }, h('div', { class: 'name' }, c.address, c.unread ? h('span', { class: 'pill warn', style: 'margin-left:6px' }, c.unread + ' non lu(s)') : null), h('small', {}, c.last.body.slice(0, 70))))) : [h('div', { class: 'empty' }, data.error ? h('div', { class: 'notice' }, data.error + ' Vous pouvez quand même écrire un message ci-contre.') : 'Aucun SMS.')])); };
+    const go = async (send) => { if (!num.value.trim() || !txt.value.trim()) return toast('Numéro et message requis.', true);
+      if (send && !await ask('Envoyer ce SMS ?', `À ${num.value} : « ${txt.value.slice(0, 120)} »`, 'Envoyer')) return;
+      try { const r = await api('/api/sms/compose', { number: num.value, text: txt.value, pkg: sel.value, send }); toast(send ? (r.sent ? 'SMS envoyé' : r.note) : 'Brouillon ouvert sur le téléphone'); if (r.sent) { txt.value = ''; setTimeout(load, 2500); } } catch (e) { fail(e); } };
+    inner.replaceChildren(h('p', { class: 'lead' }, 'Lisez vos SMS sur le PC et écrivez avec l\'application SMS de votre choix. Pour des envois en série, utilisez « Messages automatiques ».'),
+      h('div', { class: 'two' }, h('div', { class: 'stack' }, h('div', { class: 'row' }, h('button', { onclick: load }, '🔄 Actualiser')), conv),
+        h('div', { class: 'stack' }, thread, h('div', { class: 'card stack' }, h('h3', {}, 'Écrire'), h('label', { class: 'f' }, 'Application', sel), num, txt,
+          h('div', { class: 'row' }, h('button', { onclick: () => go(false) }, 'Ouvrir le brouillon sur le téléphone'), h('button', { class: 'primary', onclick: () => go(true) }, 'Envoyer'))))),
+      h('div', { class: 'notice' }, 'La lecture dépend du téléphone : certains constructeurs bloquent l\'accès aux SMS par adb. L\'envoi simule un appui sur « Envoyer » : le téléphone doit être déverrouillé.'));
+    load();
+  };
+  const MAIL = async () => {
+    const sel = appSel(apps.mail, 'Application e-mail'); const to = h('input', { type: 'email', placeholder: 'destinataire@exemple.fr', 'aria-label': 'Destinataire' }); const sub = h('input', { type: 'text', placeholder: 'Objet', 'aria-label': 'Objet' }); const txt = h('textarea', { placeholder: 'Votre message…', 'aria-label': 'Message' });
+    const nl = h('div', { class: 'list card', style: 'padding:6px' });
+    const load = async () => { try { const r = await api('/api/mail/notifs'); nl.replaceChildren(...(r.length ? r.map((n) => h('div', { class: 'item' }, h('div', { class: 'avatar', 'aria-hidden': 'true' }, '✉️'), h('div', { class: 'grow' }, h('div', { class: 'name' }, n.title || n.name), h('div', {}, n.text), tech(n.name)),
+      h('button', { class: 'small', onclick: () => api('/api/app/do', { pkg: n.pkg, kind: 'open' }).catch(fail) }, 'Ouvrir'))) : [h('div', { class: 'empty' }, 'Aucune notification e-mail en ce moment.')])); } catch (e) { fail(e); } };
+    inner.replaceChildren(h('div', { class: 'notice' }, 'Android ne permet pas de lire le contenu des e-mails depuis le PC. Ici : brouillon pré-rempli dans l\'application de votre choix, et notifications e-mail du téléphone.'),
+      h('div', { class: 'two', style: 'margin-top:14px' }, h('div', { class: 'card stack' }, h('h3', {}, 'Nouvel e-mail'), h('label', { class: 'f' }, 'Application', sel), to, sub, txt,
+        h('button', { class: 'primary', onclick: async () => { try { await api('/api/mail/compose', { to: to.value, subject: sub.value, text: txt.value, pkg: sel.value }); toast('Brouillon ouvert : envoyez-le depuis le téléphone'); } catch (e) { fail(e); } } }, 'Ouvrir le brouillon sur le téléphone')),
+        h('div', { class: 'stack' }, h('div', { class: 'row' }, h('h3', {}, 'Dernières notifications'), h('button', { class: 'small', onclick: load }, '🔄')), nl)));
+    load();
+  };
+  const draw = async () => { localStorage.setItem('ctab', cur); tab.replaceChildren(h('button', { 'aria-pressed': cur === 'sms', onclick: () => { cur = 'sms'; draw(); } }, `SMS (${apps.sms.length} appli)`), h('button', { 'aria-pressed': cur === 'mail', onclick: () => { cur = 'mail'; draw(); } }, `E-mails (${apps.mail.length} appli)`)); await (cur === 'sms' ? SMS : MAIL)(); };
+  body.append(h('div', { class: 'row sticky' }, tab), inner); await draw();
+};
+
 /* ======================= Sécurité et vie privée ======================= */
 PAGE.audit = async (body) => {
   const out = h('div', {}); const sel = h('select', { 'aria-label': 'Filtrer par autorisation' });

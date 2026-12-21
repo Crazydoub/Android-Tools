@@ -122,7 +122,7 @@ function applyPrefs() {
 /* ---------- navigation ---------- */
 const PAGES = [
   ['home', '🏠', 'Accueil'], ['quick', '🎛️', 'Réglages rapides'], ['apps', '📱', 'Applications'], ['files', '📁', 'Photos et fichiers'],
-  ['screen', '🖥️', 'Écran à distance'], ['health', '❤️', 'Santé du téléphone'], ['notifs', '🔔', 'Notifications'], ['msgs', '💬', 'Messages automatiques'],
+  ['screen', '🖥️', 'Écran à distance'], ['health', '❤️', 'Santé du téléphone'], ['notifs', '🔔', 'Notifications'], ['comm', '✉️', 'SMS et e-mails'], ['msgs', '💬', 'Messages automatiques'],
   ['auto', '⏱️', 'Automatisation'], ['audit', '🔐', 'Sécurité et vie privée'], null,
   ['settings', '🔎', 'Tous les réglages'], ['adv', '🧰', 'Outils avancés'], ['connect', '🔌', 'Connexion'],
 ];

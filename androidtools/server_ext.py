@@ -13,6 +13,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from . import comm
 from . import friendly as fr
 from . import messaging as msg
 from .adb import ADB, ROOT, sq
@@ -723,3 +724,70 @@ def wake(_):
     need_device()
     S.adb.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
     return {"ok": True}
+
+
+# ============================================================= SMS et e-mails
+@route("GET", "/api/comm/apps")
+def comm_apps(_):
+    need_device()
+    return comm.detect(S.adb)
+
+
+@route("GET", "/api/sms")
+def sms_list(q):
+    need_device()
+    rows, err = comm.list_sms(S.adb, q.get("box", "all"), int(q.get("limit", 200)))
+    return {"conversations": comm.conversations(rows), "messages": rows, "error": err}
+
+
+def _pkg_ok(pkg: str, allowed: dict) -> str:
+    if pkg and pkg not in allowed and not re.fullmatch(r"[A-Za-z0-9_.]+", pkg):
+        raise ApiError("Application invalide")
+    return pkg
+
+
+@route("POST", "/api/sms/compose")
+def sms_compose(b):
+    """Ouvre un brouillon SMS sur le téléphone ; envoie seulement si send=true (appui automatique sur Envoyer)."""
+    need_device()
+    num = re.sub(r"[^\d+]", "", b.get("number", ""))
+    if len(num) < 3:
+        raise ApiError("Numéro invalide")
+    text = b.get("text", "")
+    pkg = _pkg_ok(b.get("pkg", ""), comm.SMS_APPS)
+    sender = msg.Sender(S.adb)
+    sender.wake()
+    pk = f" -p {pkg}" if pkg else ""
+    r = S.adb.shell(f"am start -a android.intent.action.SENDTO -d {sq('sms:' + num)} --es sms_body {sq(text)}{pk}", timeout=30)
+    if "Error" in r.text:
+        raise ApiError("Application SMS indisponible : " + r.text[:100])
+    if b.get("send"):
+        if msg.normalize(num, b.get("cc", "+33")) in msg.get_optout():
+            raise ApiError("Ce numéro est dans la liste « ne plus écrire ».")
+        ok = sender._tap_send()
+        return {"ok": ok, "sent": ok, "note": "" if ok else "Bouton Envoyer introuvable : le brouillon est ouvert sur le téléphone."}
+    return {"ok": True, "sent": False}
+
+
+@route("POST", "/api/mail/compose")
+def mail_compose(b):
+    """Brouillon d'e-mail pré-rempli dans l'application choisie (l'envoi se fait sur le téléphone)."""
+    need_device()
+    to = b.get("to", "").strip()
+    if to and not re.fullmatch(r"[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+", to):
+        raise ApiError("Adresse e-mail invalide")
+    pkg = _pkg_ok(b.get("pkg", ""), comm.MAIL_APPS)
+    S.adb.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
+    pk = f" -p {pkg}" if pkg else ""
+    r = S.adb.shell(f"am start -a android.intent.action.SENDTO -d {sq('mailto:' + to)} --es android.intent.extra.SUBJECT {sq(b.get('subject', ''))} "
+                    f"--es android.intent.extra.TEXT {sq(b.get('text', ''))}{pk}", timeout=30)
+    if "Error" in r.text:
+        raise ApiError("Application e-mail indisponible : " + r.text[:100])
+    return {"ok": True}
+
+
+@route("GET", "/api/mail/notifs")
+def mail_notifs(_):
+    """Seul moyen de « lire » les e-mails sans accès aux applications : leurs notifications actuelles."""
+    need_device()
+    return [n for n in notifs({}) if n["pkg"] in comm.MAIL_APPS]

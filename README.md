@@ -18,6 +18,7 @@ Application Windows (Python 3, **aucune dépendance Python**) qui pilote un tél
 | Messages automatiques | Assistant en 3 étapes (qui / quoi / envoyer) |
 | Tous les réglages | Tous les `settings`, recherche instantanée, catégories, 3 niveaux d'explication (Documenté ≈ 370 réglages / Déduit du nom / Non documenté), alerte + confirmation renforcée pour les réglages sensibles, sauvegarde et restauration |
 | Santé du téléphone | Note de santé, alertes (chaleur, stockage, batterie), historique en courbes, applications les plus gourmandes |
+| SMS et e-mails | Détecte les applis SMS/e-mail installées (Messages, Gmail, Outlook…) ; lit les SMS (si le téléphone l'autorise), brouillons et envoi SMS ; brouillons d'e-mail et notifications mail (Android ne permet pas de lire les e-mails par adb) |
 | Notifications | Notifications du téléphone sur le PC (actualisation auto, notifications navigateur) |
 | Automatisation | Profils (Travail, Nuit, Voyage…) personnalisables et tâches planifiées (photos, sauvegarde, profils) |
 | Sécurité et vie privée | Audit : qui peut utiliser caméra, micro, position, contacts, SMS |

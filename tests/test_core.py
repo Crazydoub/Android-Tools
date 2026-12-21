@@ -87,3 +87,16 @@ class T(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CommTests(unittest.TestCase):
+    def test_parse_sms(self):
+        from androidtools import comm
+        raw = ("Row: 0 _id=5, address=+33612345678, date=1700000000000, read=0, type=1, body=Salut, ça va ?\nTu viens ?\n"
+               "Row: 1 _id=4, address=Banque, date=1699999999000, read=1, type=2, body=ok\n")
+        rows = comm.parse_sms(raw)
+        self.assertEqual(len(rows), 2)
+        self.assertIn("Tu viens", rows[0]["body"])
+        self.assertEqual(rows[1]["kind"], "envoyé")
+        c = comm.conversations(rows)
+        self.assertEqual(c[0]["unread"], 1)
