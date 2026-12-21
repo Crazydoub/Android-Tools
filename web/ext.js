@@ -34,48 +34,68 @@ async function setupDialog(force) {
 
 /* ======================= Écran : flux vidéo / ws-scrcpy ======================= */
 const SCREEN_SIMPLE = PAGE.screen;
-async function playH264(canvas, signal, info) {
+async function playH264(canvas, signal, info, diag) {
   if (!('VideoDecoder' in window)) throw new Error('Votre navigateur ne gère pas WebCodecs (utilisez Chrome ou Edge récent).');
   const res = await fetch('/api/stream.h264?k=' + TOKEN, { signal }); if (!res.ok || !res.body) throw new Error('Flux indisponible');
   const reader = res.body.getReader(); const ctx = canvas.getContext('2d');
-  let buf = new Uint8Array(0), dec = null, sps = null, pps = null, ts = 0, frames = 0, t0 = performance.now();
+  let buf = new Uint8Array(0), dec = null, sps = null, pps = null, ts = 0, frames = 0, shown = 0, total = 0, t0 = performance.now(), mode = null, head = '';
   const hex = (n) => n.toString(16).padStart(2, '0');
   const find = (b, from) => { for (let i = from; i + 3 < b.length; i++) if (b[i] === 0 && b[i + 1] === 0 && (b[i + 2] === 1 || (b[i + 2] === 0 && b[i + 3] === 1))) return i; return -1; };
   const cat = (...a) => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let p = 0; for (const x of a) { o.set(x, p); p += x.length; } return o; };
-  const handle = (nal) => {
+  const ensureDecoder = (nal, sc) => { if (dec) return;
+    dec = new VideoDecoder({ output: (f) => { if (canvas.width !== f.displayWidth) { canvas.width = f.displayWidth; canvas.height = f.displayHeight; } ctx.drawImage(f, 0, 0); f.close(); frames++; shown++; },
+      error: (e) => diag('Erreur du décodeur : ' + e.message) });
+    const codec = `avc1.${hex(nal[sc + 1])}${hex(nal[sc + 2])}${hex(nal[sc + 3])}`;
+    try { dec.configure({ codec, optimizeForLatency: true, avc: { format: 'annexb' } }); diag('Décodeur configuré : ' + codec); } catch (e) { diag('Configuration refusée : ' + e.message); } };
+  const handle = (nal) => {                                   // une NAL avec son code de départ
     const sc = nal[2] === 1 ? 3 : 4, type = nal[sc] & 31;
-    if (type === 7) { sps = nal; if (!dec) { dec = new VideoDecoder({ output: (f) => { if (canvas.width !== f.displayWidth) { canvas.width = f.displayWidth; canvas.height = f.displayHeight; } ctx.drawImage(f, 0, 0); f.close(); frames++; },
-        error: (e) => info('Erreur de décodage : ' + e.message) });
-        dec.configure({ codec: `avc1.${hex(nal[sc + 1])}${hex(nal[sc + 2])}${hex(nal[sc + 3])}`, optimizeForLatency: true, avc: { format: 'annexb' } }); } }
-    else if (type === 8) pps = nal;
-    else if (dec && (type === 5 || type === 1)) {
-      if (type === 1 && dec.decodeQueueSize > 6) return;           // on abandonne les images en retard
+    if (type === 7) { sps = nal; ensureDecoder(nal, sc); } else if (type === 8) pps = nal;
+    else if (dec && dec.state === 'configured' && (type === 5 || type === 1)) {
+      if (type === 1 && dec.decodeQueueSize > 6) return;
       if (type === 5 && !(sps && pps)) return;
       dec.decode(new EncodedVideoChunk({ type: type === 5 ? 'key' : 'delta', timestamp: (ts += 16667), data: type === 5 ? cat(sps, pps, nal) : nal }));
     }
   };
-  const fpsTimer = setInterval(() => { info(`${Math.round(frames * 1000 / (performance.now() - t0))} images/s`); frames = 0; t0 = performance.now(); }, 2000);
+  const splitNals = (data) => { let s = find(data, 0); while (s >= 0) { const n = find(data, s + 3); handle(n < 0 ? data.slice(s) : data.slice(s, n)); s = n; } };
+  const u32 = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
+  const fpsTimer = setInterval(() => { info(`${Math.round(frames * 1000 / (performance.now() - t0))} images/s · ${(total / 1024).toFixed(0)} Ko reçus`); frames = 0; t0 = performance.now(); }, 2000);
+  diag.stats = () => ({ total, shown, mode, head, decoder: dec ? dec.state : 'aucun', sps: !!sps, pps: !!pps });
   try {
     for (;;) {
       const { value, done } = await reader.read(); if (done) break;
-      buf = cat(buf, value);
-      for (;;) { const s = find(buf, 0); if (s < 0) { buf = new Uint8Array(0); break; } const n = find(buf, s + 3); if (n < 0) { buf = buf.slice(s); break; } handle(buf.slice(s, n)); buf = buf.slice(n); }
+      total += value.length; buf = cat(buf, value);
+      if (!mode) {                                            // détection du format du flux
+        if (buf.length < 80) continue; head = [...buf.slice(0, 16)].map(hex).join(' ');
+        const raw = (buf[0] === 0 && buf[1] === 0 && (buf[2] === 1 || (buf[2] === 0 && buf[3] === 1)));
+        if (raw) mode = 'brut';
+        else { mode = 'cadré'; let o = 0; if (String.fromCharCode(...buf.slice(0, 4)) !== 'h264') o = 64; if (String.fromCharCode(...buf.slice(o, o + 4)) === 'h264') o += 12; buf = buf.slice(o); }
+        diag('Format du flux : ' + mode);
+      }
+      if (mode === 'brut') { for (;;) { const s = find(buf, 0); if (s < 0) { buf = new Uint8Array(0); break; } const n = find(buf, s + 3); if (n < 0) { buf = buf.slice(s); break; } handle(buf.slice(s, n)); buf = buf.slice(n); } }
+      else { while (buf.length >= 12) { const size = u32(buf, 8); if (buf.length < 12 + size) break; splitNals(buf.slice(12, 12 + size)); buf = buf.slice(12 + size); } }
     }
   } finally { clearInterval(fpsTimer); try { dec && dec.close(); } catch (e) { /* ignore */ } }
 }
 
 async function SCREEN_STREAM(body) {
   const canvas = h('canvas', { class: 'phone', width: 360, height: 640, 'aria-label': 'Écran du téléphone en direct. Cliquez pour toucher, glissez pour faire défiler.', tabindex: '0' });
-  const status = h('span', { class: 'pill' }, 'Arrêté'); let ctl = null, p0 = null;
+  const status = h('span', { class: 'pill' }, 'Arrêté'); let ctl = null, p0 = null, watch = null;
+  const diagBox = h('pre', { class: 'out', hidden: true }); const logLines = [];
+  const diag = (t) => { logLines.push(t); diagBox.textContent = logLines.slice(-12).join('\n'); }; diag.stats = null;
   const size = h('select', { 'aria-label': 'Qualité' }, [['720', 'Léger (720)'], ['1080', 'Équilibré (1080)'], ['1280', 'Net (1280)'], ['1920', 'Très net (1920)']].map(([v, l]) => h('option', { value: v, selected: v === '1280' }, l)));
-  const stop = async () => { ctl && ctl.abort(); ctl = null; await api('/api/stream/stop', {}).catch(() => {}); status.textContent = 'Arrêté'; };
+  const stop = async () => { clearTimeout(watch); ctl && ctl.abort(); ctl = null; await api('/api/stream/stop', {}).catch(() => {}); status.textContent = 'Arrêté'; };
   const start = async () => {
     await stop(); status.textContent = 'Démarrage…';
     try { await api('/api/stream/start', { max_size: +size.value }); } catch (e) {
       status.textContent = 'Indisponible';
       if (e.code === 'scrcpy_missing') { if (await ask('scrcpy est nécessaire', 'Le flux vidéo utilise scrcpy. Ouvrir l\'assistant d\'installation ?', 'Ouvrir')) setupDialog(true); } else fail(e); return; }
+    api('/api/wake', {}).catch(() => {}); logLines.length = 0; diagBox.hidden = true;
     ctl = new AbortController(); status.textContent = 'En direct';
-    playH264(canvas, ctl.signal, (t) => (status.textContent = 'En direct · ' + t)).catch((e) => { if (e.name !== 'AbortError') { status.textContent = 'Interrompu'; fail(e); } });
+    playH264(canvas, ctl.signal, (t) => (status.textContent = 'En direct · ' + t), diag).catch((e) => { if (e.name !== 'AbortError') { status.textContent = 'Interrompu'; diag(e.message); diagBox.hidden = false; fail(e); } });
+    watch = setTimeout(async () => { const st2 = diag.stats ? diag.stats() : {}; if (st2.shown) return;      // aucune image après 8 s
+      const inf = await api('/api/stream/info').catch(() => ({ log: [] })); status.textContent = 'Aucune image';
+      diag(`Reçu : ${st2.total || 0} octets · format : ${st2.mode || 'inconnu'} · décodeur : ${st2.decoder} · SPS ${st2.sps} · PPS ${st2.pps}`); diag('Début du flux : ' + (st2.head || '—'));
+      diag(`Serveur scrcpy ${inf.version || ''} : ${inf.alive ? 'actif' : 'arrêté'} ` + (inf.log || []).join(' | ')); diagBox.hidden = false; }, 8000);
   };
   const rel = (e) => { const r = canvas.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
   canvas.addEventListener('pointerdown', (e) => { p0 = rel(e); canvas.setPointerCapture(e.pointerId); });
@@ -84,7 +104,7 @@ async function SCREEN_STREAM(body) {
   const btns = await api('/api/buttons');
   body.append(h('div', { class: 'two' }, h('div', { class: 'card' }, canvas, h('div', { class: 'row', style: 'justify-content:center;margin-top:12px' }, h('button', { class: 'primary', onclick: start }, '▶ Démarrer'), h('button', { onclick: stop }, '■ Arrêter'), size, status)),
     h('div', { class: 'stack' }, h('div', { class: 'card' }, h('h2', {}, 'Boutons du téléphone'), h('div', { class: 'row' }, btns.map((b) => h('button', { onclick: () => api('/api/key', { key: b.key }).catch(fail) }, b.icon + ' ' + b.title)))),
-      h('div', { class: 'card' }, h('h2', {}, 'Flux vidéo intégré'), h('p', {}, 'Image fluide (jusqu\'à 60 images/s) affichée directement dans la page, sans fenêtre séparée. Les touchers passent par ADB (légère latence).'), techBox('scrcpy-server (H.264) → relais local → WebCodecs')))));
+      h('div', { class: 'card' }, h('h2', {}, 'Flux vidéo intégré'), h('p', {}, 'Image fluide (jusqu\'à 60 images/s) affichée directement dans la page, sans fenêtre séparée. Les touchers passent par ADB (légère latence).'), diagBox, h('div', { class: 'row' }, h('button', { class: 'small', onclick: () => api('/api/wake', {}).then(() => toast('Écran réveillé')).catch(fail) }, '☀️ Réveiller l\'écran'), h('button', { class: 'small', onclick: () => { localStorage.setItem('smode', 'simple'); route(); } }, 'Passer en aperçu simple')), techBox('scrcpy-server (H.264) → relais local → WebCodecs')))));
   start();
   return () => stop();
 }

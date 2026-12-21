@@ -382,7 +382,10 @@ PAGE.files = async (body) => {
 PAGE.screen = async (body) => {
   const btns = await api('/api/buttons'); let auto = true, alive = true, p0 = null, busyImg = false;
   const img = h('img', { class: 'phone', alt: 'Écran du téléphone. Cliquez pour toucher, glissez pour faire défiler.', draggable: 'false' });
-  const refresh = () => { if (busyImg) return; busyImg = true; const n = new Image(); n.onload = () => { img.src = n.src; busyImg = false; }; n.onerror = () => { busyImg = false; }; n.src = `/api/screen.png?k=${TOKEN}&t=${Date.now()}`; };
+  const refresh = () => { if (busyImg) return; busyImg = true; const n = new Image(); n.onload = () => { img.src = n.src; busyImg = false; checkBlack(n); }; n.onerror = () => { busyImg = false; }; n.src = `/api/screen.png?k=${TOKEN}&t=${Date.now()}`; };
+  const hint = h('div', { class: 'notice', hidden: true, role: 'status' }, 'L\'écran semble noir : le téléphone est éteint, verrouillé, ou l\'application affichée interdit les captures (banque, vidéo protégée). ',
+    h('button', { class: 'small', onclick: () => api('/api/wake', {}).then(() => { toast('Écran réveillé'); setTimeout(refresh, 800); }).catch(fail) }, '☀️ Réveiller l\'écran'));
+  const checkBlack = (im) => { try { const c = document.createElement('canvas'); c.width = c.height = 24; const x = c.getContext('2d'); x.drawImage(im, 0, 0, 24, 24); const d = x.getImageData(0, 0, 24, 24).data; let sum = 0; for (let i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2]; hint.hidden = sum / (d.length / 4 * 3) > 4; } catch (e) { /* ignore */ } };
   const rel = (e) => { const r = img.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
   img.addEventListener('pointerdown', (e) => { p0 = rel(e); img.setPointerCapture(e.pointerId); });
   img.addEventListener('pointerup', async (e) => { if (!p0) return; const p1 = rel(e); const far = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) > 0.02;
@@ -403,7 +406,8 @@ PAGE.screen = async (body) => {
   const txt = h('input', { type: 'text', placeholder: 'Taper du texte sur le téléphone…', 'aria-label': 'Texte à saisir' });
   const send = async () => { if (!txt.value) return; try { const r = await api('/api/text', { text: txt.value }); if (r.text) toast(r.text, !r.ok); txt.value = ''; } catch (e) { fail(e); } };
   txt.addEventListener('keydown', (e) => e.key === 'Enter' && send());
-  body.append(h('p', { class: 'lead' }, 'Voyez et pilotez votre téléphone depuis le PC : cliquez pour toucher, glissez pour faire défiler.'),
+  api('/api/wake', {}).catch(() => {});
+  body.append(h('p', { class: 'lead' }, 'Voyez et pilotez votre téléphone depuis le PC : cliquez pour toucher, glissez pour faire défiler.'), hint,
     h('div', { class: 'two' }, h('div', { class: 'card' }, img, h('div', { class: 'row', style: 'justify-content:center;margin-top:12px' }, h('button', { onclick: refresh }, '🔄 Actualiser'),
       h('label', { class: 'row' }, h('input', { type: 'checkbox', checked: true, onchange: (e) => (auto = e.target.checked) }), 'Actualisation automatique'))),
       h('div', { class: 'stack' }, h('div', { class: 'card' }, h('h2', {}, 'Boutons du téléphone'), h('div', { class: 'row' }, btns.map((b) => h('button', { 'aria-label': b.title, title: b.title,

@@ -495,6 +495,9 @@ class Stream:
     sock: socket.socket | None = None
     proc: subprocess.Popen | None = None
     port = 0
+    log: list = []
+    version = ""
+    sent = 0
 
 
 STREAM = Stream()
@@ -549,14 +552,22 @@ def stream_start(b):
     size, br, fps = int(b.get("max_size", 1280)), int(b.get("bitrate", 8_000_000)), int(b.get("fps", 60))
     cmd = (f"CLASSPATH=/data/local/tmp/scrcpy-server.jar app_process / com.genymobile.scrcpy.Server {version} scid={scid} "
            f"log_level=warn audio=false control=false video_codec=h264 max_size={size} video_bit_rate={br} max_fps={fps} "
-           "tunnel_forward=true send_device_meta=false send_codec_meta=false send_frame_meta=false send_dummy_byte=true cleanup=false")
-    STREAM.proc = subprocess.Popen(S.adb._base() + ["shell", cmd], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=NOWIN)
+           "tunnel_forward=true")   # options par défaut : certaines combinaisons font planter le serveur sur Samsung
+    STREAM.log, STREAM.version, STREAM.sent = [], version, 0
+    STREAM.proc = subprocess.Popen(S.adb._base() + ["shell", cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=NOWIN)
     STREAM.port = port
+
+    def _collect(p=STREAM.proc):
+        for raw in iter(p.stdout.readline, b""):
+            STREAM.log.append(raw.decode("utf-8", "replace").strip()[:300])
+            del STREAM.log[:-60]
+    threading.Thread(target=_collect, daemon=True).start()
     sock = None
     for _ in range(40):
         time.sleep(0.25)
         if STREAM.proc.poll() is not None:
-            err = (STREAM.proc.stderr.read() or b"").decode("utf-8", "replace")[:400]
+            time.sleep(0.3)
+            err = " | ".join(STREAM.log[-6:])[:500]
             stream_stop()
             raise ApiError("Le serveur scrcpy s'est arrêté : " + err)
         try:
@@ -582,17 +593,36 @@ def stream_stop_route(_):
 
 
 def stream_pump(wfile):
-    """Appelée par le handler HTTP : recopie le flux H.264 brut vers le navigateur."""
+    """Appelée par le handler HTTP : lit le flux scrcpy (octet factice, nom de l'appareil, codec, puis images
+    précédées de 12 octets d'en-tête) et envoie au navigateur du H.264 Annex-B brut."""
     s = STREAM.sock
     if not s:
         return False
+    buf = bytearray()
+
+    def need(n):
+        while len(buf) < n:
+            d = s.recv(65536)
+            if not d:
+                raise OSError("fin du flux")
+            buf.extend(d)
     try:
+        need(64 + 4)                           # nom de l'appareil + identifiant du codec ; l'octet factice est déjà lu
+        STREAM.log.append("Appareil : " + bytes(buf[0:64]).split(b"\0")[0].decode("utf-8", "replace") + " · codec " + bytes(buf[64:68]).decode("ascii", "replace"))
+        del buf[:68]
         while True:
-            data = s.recv(65536)
-            if not data:
-                break
+            need(12)
+            if buf[0] & 0x80:                  # paquet « session » : largeur et hauteur, sans données
+                STREAM.log.append(f"Session {int.from_bytes(buf[4:8], 'big')}x{int.from_bytes(buf[8:12], 'big')}")
+                del buf[:12]
+                continue
+            size = int.from_bytes(buf[8:12], "big") & 0x3FFFFFFF
+            need(12 + size)
+            data = bytes(buf[12:12 + size])
+            del buf[:12 + size]
             wfile.write(data)
             wfile.flush()
+            STREAM.sent += len(data)
     except OSError:
         pass
     return True
@@ -680,4 +710,16 @@ def ws_start_route(_):
 @route("POST", "/api/ws/stop")
 def ws_stop_route(_):
     st.ws_stop()
+    return {"ok": True}
+
+
+@route("GET", "/api/stream/info")
+def stream_info(_):
+    return {"alive": bool(STREAM.proc and STREAM.proc.poll() is None), "version": STREAM.version, "sent": STREAM.sent, "log": STREAM.log[-12:]}
+
+
+@route("POST", "/api/wake")
+def wake(_):
+    need_device()
+    S.adb.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
     return {"ok": True}
