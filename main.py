@@ -1,5 +1,5 @@
 # © 2026 Crazydoub — Crazymakers (crazymakers.fr)
-"""Lance Android Tools (interface web locale). Interface classique : main_classic.py"""
+"""Lance Android Tools (interface web locale)."""
 from androidtools.server import main
 
 if __name__ == "__main__":
