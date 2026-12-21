@@ -6,7 +6,6 @@ Application Windows (Python 3, **aucune dépendance Python**) qui pilote un tél
 1. Sur le téléphone : Options pour les développeurs → **Débogage USB** (accepter la clé RSA). L'application guide ces étapes.
 2. Double-cliquer `Lancer.bat` (ou `python main.py`) : l'interface s'ouvre dans votre navigateur (serveur local 127.0.0.1 uniquement, protégé par jeton).
 3. Si adb manque, l'application propose de l'installer (platform-tools officiels Google, avec votre accord).
-L'ancienne interface Tkinter reste disponible : `python main_classic.py`.
 
 ## Pages
 | Page | Contenu |
