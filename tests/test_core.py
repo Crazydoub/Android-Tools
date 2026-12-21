@@ -129,3 +129,14 @@ class OfficialTests(unittest.TestCase):
         t, v, lvl = explain_ex("system", "aod_mode_before_psm", "1")
         self.assertEqual(lvl, "inferred")
         self.assertIn("AOD", t)
+
+
+class MoveTests(unittest.TestCase):
+    def test_parse_kv(self):
+        from androidtools import comm
+        b = "mimetype=vnd.android.cursor.item/note, data1=Salut, ça va, data2=NULL, data3=x"
+        r = comm.parse_kv(b, comm.COLS)
+        self.assertEqual(r["mimetype"], "vnd.android.cursor.item/note")
+        self.assertEqual(r["data1"], "Salut, ça va")
+        self.assertEqual(r["data2"], "")
+        self.assertEqual(r["data3"], "x")

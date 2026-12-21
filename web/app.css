@@ -112,3 +112,5 @@ footer.foot{grid-column:1/-1;text-align:center;font-size:.8rem;color:var(--muted
 footer.foot a{color:var(--accent)}
 a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .card canvas.phone{background:#000}
+
+.letters{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 12px}.letters button{min-width:32px;padding:4px 8px}.letters button[disabled]{opacity:.3;cursor:default}

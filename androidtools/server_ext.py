@@ -836,3 +836,29 @@ def ctc_delete(b):
 def root_info(_):
     need_device()
     return comm.root_status(S.adb)
+
+
+@route("POST", "/api/ctc/move")
+def ctc_move(b):
+    need_device()
+    try:
+        nid, err, lost = comm.move_contact(S.adb, str(b.get("id", "")), b.get("account", ""))
+    except ValueError as e:
+        raise ApiError(str(e))
+    if err:
+        raise ApiError(err, 500)
+    S.contacts = []
+    return {"ok": True, "id": nid, "lost": lost}
+
+
+@route("POST", "/api/ctc/merge")
+def ctc_merge(b):
+    need_device()
+    try:
+        r = comm.merge_contacts(S.adb, str(b.get("primary", "")), [str(x) for x in b.get("others", [])])
+    except ValueError as e:
+        raise ApiError(str(e))
+    except RuntimeError as e:
+        raise ApiError(str(e), 500)
+    S.contacts = []
+    return {"ok": True, **r}

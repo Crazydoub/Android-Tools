@@ -258,30 +258,61 @@ PAGE.comm = async (body) => {
 };
 
 /* ======================= Répertoire ======================= */
+const isLocal = (k) => k === '|' || k.startsWith('vnd.sec.contact.phone') || k.startsWith('com.android.local');
 PAGE.ctc = async (body) => {
   let data = await api('/api/ctc'); let acc = localStorage.getItem('cacc') || ''; let q = '';
   const list = h('div', { class: 'list card', style: 'padding:6px' }), cnt = h('span', { class: 'pill' }); const accSel = h('select', { 'aria-label': 'Compte' });
   const edit = (c) => { const d = $('#dlg'); c = c || { id: '', name: '', phones: [''], emails: [] };
     const name = h('input', { type: 'text', value: c.name, placeholder: 'Nom', 'aria-label': 'Nom' }); const ph = h('textarea', { style: 'min-height:60px', placeholder: 'Téléphones (un par ligne)', 'aria-label': 'Téléphones' }, c.phones.join('\n'));
     const em = h('textarea', { style: 'min-height:50px', placeholder: 'E-mails (un par ligne)', 'aria-label': 'E-mails' }, c.emails.join('\n'));
-    const sel = h('select', { 'aria-label': 'Enregistrer dans' }, h('option', { value: '' }, 'Téléphone (local, non synchronisé)'), ...data.accounts.filter((a) => a.key !== '|').map((a) => h('option', { value: a.key, selected: a.key === acc }, a.label)));
-    d.replaceChildren(h('h2', {}, c.id ? 'Modifier le contact' : 'Nouveau contact'), h('div', { class: 'stack' }, name, ph, em, c.id ? h('small', {}, 'Compte : ' + c.account_label) : h('label', { class: 'f' }, 'Enregistrer dans', sel)),
+    const SYS = ['com.whatsapp', 'com.google.android.apps.tachyon', 'com.facebook', 'org.thoughtcrime', 'com.skype']; const sel = h('select', { 'aria-label': 'Emplacement de stockage' }, h('option', { value: '', selected: c.id && isLocal(c.account) }, 'Téléphone (local, non synchronisé)'), ...data.accounts.filter((a) => !isLocal(a.key) && !SYS.some((s) => a.key.startsWith(s))).map((a) => h('option', { value: a.key, selected: c.id ? a.key === c.account : a.key === acc }, a.label)));
+    if (c.id && SYS.some((s) => c.account.startsWith(s))) { sel.disabled = true; sel.prepend(h('option', { value: c.account, selected: true }, c.account_label + ' (géré par l\'application)')); }
+    d.replaceChildren(h('h2', {}, c.id ? 'Modifier le contact' : 'Nouveau contact'), h('div', { class: 'stack' }, name, ph, em, h('label', { class: 'f' }, c.id ? 'Emplacement de stockage' : 'Enregistrer dans', sel)),
       h('div', { class: 'actions' }, h('button', { onclick: () => d.close() }, 'Annuler'), h('button', { class: 'primary', onclick: async () => { try {
-        await api('/api/ctc/save', { id: c.id, name: name.value, phones: ph.value.split('\n'), emails: em.value.split('\n'), account: sel.value }); d.close(); toast('Contact enregistré'); data = await api('/api/ctc'); draw(); } catch (e) { fail(e); } } }, 'Enregistrer'))); d.onclose = null; d.showModal(); };
+        const moving = c.id && !sel.disabled && sel.value !== (isLocal(c.account) ? '' : c.account);
+        if (moving && !await ask('Changer l\'emplacement du contact ?', 'Le contact sera recopié dans « ' + sel.options[sel.selectedIndex].text + ' » puis supprimé de son emplacement actuel, seulement si la copie réussit. La photo et les groupes ne sont pas conservés.', 'Déplacer', true)) return;
+        const r = await api('/api/ctc/save', { id: c.id, name: name.value, phones: ph.value.split('\n'), emails: em.value.split('\n'), account: sel.value });
+        if (moving) { const m = await api('/api/ctc/move', { id: r.id, account: sel.value }); if (m.lost.length) toast('Non conservé : ' + m.lost.join(', ')); }
+        d.close(); toast('Contact enregistré'); data = await api('/api/ctc'); draw(); } catch (e) { fail(e); } } }, 'Enregistrer'))); d.onclose = null; d.showModal(); };
   const del = async (c) => { if (!await ask('Supprimer ce contact ?', `« ${c.name || c.phones[0] || 'Sans nom'} » (${c.account_label}) sera supprimé du téléphone et de son compte synchronisé.`, 'Supprimer', true)) return;
     try { await api('/api/ctc/delete', { id: c.id }); toast('Contact supprimé'); data = await api('/api/ctc'); draw(); } catch (e) { fail(e); } };
+  const sys = (c) => ['com.whatsapp', 'com.google.android.apps.tachyon', 'com.facebook', 'org.thoughtcrime', 'com.skype'].some((x) => c.account.startsWith(x));
+  const sel = new Set(); let letter = ''; let lbar = h('div', {}); const mbtn = h('button', { class: 'primary', hidden: true }, '');
+  const pkey = (n) => { const d = n.replace(/\D/g, ''); return d.length >= 9 ? d.slice(-9) : d; };
+  const dups = () => {                                  // regroupe les contacts qui partagent un numéro, un e-mail ou le même nom
+    const cs = data.contacts.filter((c) => !sys(c)), par = new Map(cs.map((c) => [c.id, c.id])); const root = (x) => { while (par.get(x) !== x) x = par.get(x); return x; };
+    const seen = new Map(); const link = (k, id) => { if (!k) return; if (seen.has(k)) par.set(root(id), root(seen.get(k))); else seen.set(k, id); };
+    cs.forEach((c) => { c.phones.forEach((p) => link('p' + pkey(p), c.id)); c.emails.forEach((e) => link('e' + e.toLowerCase(), c.id)); if (c.name) link('n' + c.name.trim().toLowerCase(), c.id); });
+    const g = {}; cs.forEach((c) => (g[root(c.id)] = g[root(c.id)] || []).push(c)); return Object.values(g).filter((x) => x.length > 1);
+  };
+  const mergeDlg = () => { const chosen = data.contacts.filter((c) => sel.has(c.id)); if (chosen.length < 2) return toast('Sélectionnez au moins 2 contacts.', true);
+    const d = $('#dlg'); let prim = chosen.reduce((m, c) => (c.phones.length + c.emails.length > m.phones.length + m.emails.length ? c : m), chosen[0]);
+    const union = (k) => [...new Set(chosen.flatMap((c) => c[k]).map((v) => v.trim()))];
+    const radios = chosen.map((c) => h('label', { class: 'item', style: 'cursor:pointer' }, h('input', { type: 'radio', name: 'prim', checked: c.id === prim.id, onchange: () => (prim = c) }),
+      h('div', { class: 'grow' }, h('div', { class: 'name' }, c.name || '(sans nom)', ' ', h('span', { class: 'pill' }, c.account_label)), h('small', {}, [...c.phones, ...c.emails].join(' · ') || 'aucune coordonnée'))));
+    d.replaceChildren(h('h2', {}, `Fusionner ${chosen.length} contacts`), h('p', {}, 'Choisissez le contact à conserver : il garde son nom, sa photo et son compte, et reçoit les numéros et e-mails des autres (sans doublon).'), h('div', { class: 'list' }, radios),
+      h('div', { class: 'notice' }, `Résultat : ${union('phones').length} numéro(s) et ${union('emails').length} e-mail(s) au total. Les autres contacts seront supprimés (corbeille Google/Samsung pendant 30 jours si le compte le propose), mais seulement après vérification de la copie. Photo, groupes et notes des autres contacts ne sont pas conservés.`),
+      h('div', { class: 'actions' }, h('button', { onclick: () => d.close() }, 'Annuler'), h('button', { class: 'danger', onclick: async () => { try { const r = await api('/api/ctc/merge', { primary: prim.id, others: chosen.filter((c) => c.id !== prim.id).map((c) => c.id) });
+        d.close(); sel.clear(); toast(`Fusion faite : ${r.added} élément(s) ajouté(s), ${r.deleted} contact(s) supprimé(s)` + (r.skipped.length ? ' · non conservé : ' + r.skipped.join(', ') : ''), !!r.errors.length); data = await api('/api/ctc'); draw(); } catch (e) { fail(e); } } }, 'Fusionner'))); d.onclose = null; d.showModal(); };
+  const dupDlg = () => { const g = dups(); const d = $('#dlg');
+    d.replaceChildren(h('h2', {}, g.length ? `${g.length} groupe(s) de doublons possibles` : 'Aucun doublon trouvé'), h('p', {}, 'Contacts qui partagent le même numéro, la même adresse e-mail ou le même nom. WhatsApp et Meet sont ignorés.'),
+      h('div', { class: 'list', style: 'max-height:55vh;overflow:auto' }, g.slice(0, 200).map((grp) => h('div', { class: 'item' }, h('div', { class: 'grow' }, grp.map((c) => h('div', {}, h('b', {}, c.name || '(sans nom)'), ' ', h('small', {}, c.account_label + ' · ' + [...c.phones, ...c.emails].slice(0, 2).join(' · '))))),
+        h('button', { class: 'small primary', onclick: () => { sel.clear(); grp.forEach((c) => sel.add(c.id)); d.close(); draw(); mergeDlg(); } }, 'Fusionner')))), h('div', { class: 'actions' }, h('button', { class: 'primary', onclick: () => d.close() }, 'Fermer'))); d.onclose = null; d.showModal(); };
   const draw = () => { const t = q.toLowerCase();
     accSel.replaceChildren(h('option', { value: '' }, `Tous les comptes (${data.contacts.length})`), ...data.accounts.map((a) => h('option', { value: a.key, selected: a.key === acc }, `${a.label} (${a.count})`)));
-    const rows = data.contacts.filter((c) => (!acc || c.account === acc) && (!t || (c.name + ' ' + c.phones.join(' ') + ' ' + c.emails.join(' ')).toLowerCase().includes(t)));
-    cnt.textContent = rows.length + ' contact(s)';
-    list.replaceChildren(...(rows.length ? rows.slice(0, 300).map((c) => h('div', { class: 'item' }, h('div', { class: 'avatar', 'aria-hidden': 'true' }, (c.name || '?')[0].toUpperCase()),
+    const rows0 = data.contacts.filter((c) => (!acc || c.account === acc) && (!t || (c.name + ' ' + c.phones.join(' ') + ' ' + c.emails.join(' ')).toLowerCase().includes(t)));
+    const rows = rows0.filter((c) => !letter || letterOf(c.name || c.phones[0] || '') === letter); if (letter && !rows.length) letter = '';
+    lbar.replaceWith(lbar = letterBar(rows0.map((c) => c.name || c.phones[0] || ''), letter, (k) => { letter = k; draw(); }));
+    cnt.textContent = rows.length + ' contact(s)'; mbtn.hidden = sel.size < 2; mbtn.textContent = `🔀 Fusionner la sélection (${sel.size})`;
+    list.replaceChildren(...(rows.length ? rows.map((c) => h('div', { class: 'item' + (sel.has(c.id) ? ' sel' : '') }, h('input', { type: 'checkbox', 'aria-label': 'Sélectionner ' + (c.name || 'ce contact'), disabled: sys(c), title: sys(c) ? 'Géré par une application : non modifiable' : '', checked: sel.has(c.id), onchange: (e) => { e.target.checked ? sel.add(c.id) : sel.delete(c.id); draw(); } }),
+      h('div', { class: 'avatar', 'aria-hidden': 'true' }, (c.name || '?')[0].toUpperCase()),
       h('div', { class: 'grow' }, h('div', { class: 'name' }, c.name || '(sans nom)', c.starred ? ' ⭐' : '', ' ', h('span', { class: 'pill' }, c.account_label)), h('div', {}, [...c.phones, ...c.emails].join(' · ')), tech('id ' + c.id)),
-      h('button', { class: 'small', onclick: () => edit(c) }, 'Modifier'), h('button', { class: 'small danger', onclick: () => del(c) }, '🗑'))) : [h('div', { class: 'empty' }, 'Aucun contact.')]));
-    if (rows.length > 300) list.append(h('div', { class: 'empty' }, 'Affinez la recherche pour voir les autres contacts.')); };
-  accSel.onchange = () => { acc = accSel.value; localStorage.setItem('cacc', acc); draw(); };
+      h('button', { class: 'small', disabled: sys(c), onclick: () => edit(c) }, 'Modifier'), h('button', { class: 'small danger', disabled: sys(c), onclick: () => del(c) }, '🗑'))) : [h('div', { class: 'empty' }, 'Aucun contact.')])); };
+  mbtn.onclick = mergeDlg;
+  accSel.onchange = () => { acc = accSel.value; localStorage.setItem('cacc', acc); letter = ''; draw(); };
   body.append(h('p', { class: 'lead' }, 'Votre répertoire, par compte (Gmail, Samsung, téléphone…). Les modifications sont appliquées directement sur le téléphone et se synchronisent avec le compte.'),
-    h('div', { class: 'row sticky' }, accSel, h('input', { type: 'search', placeholder: 'Rechercher un nom, numéro, e-mail…', 'aria-label': 'Rechercher', oninput: (e) => { q = e.target.value; draw(); }, style: 'flex:1;min-width:200px' }), cnt, h('button', { class: 'primary', onclick: () => edit() }, '➕ Nouveau')),
-    list, h('div', { class: 'notice', style: 'margin-top:12px' }, 'Selon le constructeur, Android peut refuser la modification ou la suppression par adb : un message l\'indiquera et rien ne sera perdu.'));
+    h('div', { class: 'row sticky' }, accSel, h('input', { type: 'search', placeholder: 'Rechercher un nom, numéro, e-mail…', 'aria-label': 'Rechercher', oninput: (e) => { q = e.target.value; draw(); }, style: 'flex:1;min-width:200px' }), cnt, h('button', { onclick: dupDlg }, '🔎 Doublons'), mbtn, h('button', { class: 'primary', onclick: () => edit() }, '➕ Nouveau')),
+    lbar, list, h('div', { class: 'notice', style: 'margin-top:12px' }, 'Cochez au moins 2 contacts pour les fusionner. Selon le constructeur, Android peut refuser une modification : un message l\'indique et rien n\'est perdu.'));
   draw();
 };
 

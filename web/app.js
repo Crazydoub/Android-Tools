@@ -242,15 +242,24 @@ PAGE.quick = async (body) => {
 };
 
 /* ---- Applications ---- */
+/* Onglets par lettre (applications, répertoire) */
+const letterOf = (n) => { const c = (n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim()[0] || '#'; return /[A-Za-z]/.test(c) ? c.toUpperCase() : '#'; };
+function letterBar(names, cur, pick) {
+  const cnt = {}; names.forEach((n) => { const l = letterOf(n); cnt[l] = (cnt[l] || 0) + 1; });
+  const mk = (k, label, n) => h('button', { class: 'small', 'aria-pressed': cur === k, disabled: !n && k !== '', 'aria-label': (label === 'Tous' ? 'Toutes les lettres' : 'Lettre ' + label) + (n ? ` (${n})` : ''), title: n ? n + ' élément(s)' : 'Aucun', onclick: () => pick(k) }, label);
+  return h('div', { class: 'letters', role: 'group', 'aria-label': 'Filtrer par lettre' }, mk('', 'Tous', names.length), ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ#'.split('').map((l) => mk(l, l, cnt[l] || 0)));
+}
 const APPS_LIST = async (body) => {
-  let scope = 'mine', items = [], open = null;
+  let scope = 'mine', items = [], open = null, letter = '';
   const list = h('div', { class: 'list card', style: 'padding:6px' }), q = h('input', { type: 'search', placeholder: 'Rechercher une application…', 'aria-label': 'Rechercher une application' });
-  const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Type d\'applications' });
+  const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Type d\'applications' }); let lbar = h('div', {});
   const SC = [['mine', 'Mes applications'], ['system', 'Système'], ['paused', 'En pause']];
   const draw = () => {
     seg.replaceChildren(...SC.map(([k, l]) => h('button', { 'aria-pressed': k === scope, onclick: () => { scope = k; load(); } }, l)));
-    const t = q.value.toLowerCase(); const f = items.filter((a) => a.name.toLowerCase().includes(t) || a.pkg.includes(t));
-    list.replaceChildren(...(f.length ? f.slice(0, 400).map(row) : [h('div', { class: 'empty' }, h('div', { class: 'big' }, '🗂️'), 'Aucune application.')]));
+    const t = q.value.toLowerCase(); const f0 = items.filter((a) => a.name.toLowerCase().includes(t) || a.pkg.includes(t)); const f = f0.filter((a) => !letter || letterOf(a.name) === letter);
+    if (letter && !f.length) letter = '';
+    lbar.replaceWith(lbar = letterBar(f0.map((a) => a.name), letter, (k) => { letter = k; draw(); }));
+    list.replaceChildren(...(f.length ? f.map(row) : [h('div', { class: 'empty' }, h('div', { class: 'big' }, '🗂️'), 'Aucune application.')]));
   };
   const act = (a, kind, label, danger, msg) => h('button', { class: 'small ' + (danger ? 'danger' : ''), onclick: async () => {
     if (msg && !await ask(label + ' ?', msg, label, danger)) return;
@@ -272,7 +281,7 @@ const APPS_LIST = async (body) => {
   q.addEventListener('input', debounce(draw, 100));
   const file = h('input', { type: 'file', accept: '.apk', hidden: true, onchange: async () => { for (const f of file.files) await upload(f, '/sdcard/Download/'); } });
   body.append(h('p', { class: 'lead' }, 'Retrouvez vos applications par leur nom. Les identifiants techniques sont affichés en petit dessous.'),
-    h('div', { class: 'row sticky' }, seg, h('div', { style: 'flex:1;min-width:200px' }, q), h('button', { onclick: () => file.click() }, '➕ Installer un APK'), file), list);
+    h('div', { class: 'row sticky' }, seg, h('div', { style: 'flex:1;min-width:200px' }, q), h('button', { onclick: () => file.click() }, '➕ Installer un APK'), file), lbar, list);
   dropZone(list, (f) => f.name.endsWith('.apk') && upload(f, '/sdcard/Download/'));
   load();
 };

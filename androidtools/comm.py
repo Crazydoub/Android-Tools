@@ -164,8 +164,34 @@ def _q(s: str) -> str:
     return sq(s)
 
 
+def _failed(text: str) -> bool:
+    return bool(re.search(r"exception|error|usage:|denial|failed", text or "", re.I))
+
+
 def _bind(k: str, t: str, v) -> str:
     return "--bind " + _q(f"{k}:{t}:{v}")
+
+
+LOCAL_TYPES = ("", "NULL", "vnd.sec.contact.phone", "com.android.local")      # Samsung range le stockage « téléphone » dans vnd.sec.contact.phone
+
+
+def _raw_ids(adb) -> set[str]:
+    return set(re.findall(r"_id=(\d+)", adb.shell(f"content query --uri {CU}/raw_contacts --projection _id", timeout=90).out))
+
+
+def _new_raw(adb, before: set[str], at: str = "") -> str:
+    """Identifiant du contact qui vient d'être créé : nouveau (absent avant), du bon type de compte et VIDE (aucune donnée).
+    Des synchronisations d'applications peuvent créer d'autres contacts en même temps : on exige un candidat unique."""
+    new = _raw_ids(adb) - before
+    cands = []
+    for i in new:
+        info = adb.shell(f"content query --uri {CU}/raw_contacts --projection account_type --where " + _q(f"_id={i}"), timeout=30).out
+        m = re.search(r"account_type=(.*)", info)
+        typ = (m.group(1).strip() if m else "")
+        if (typ in LOCAL_TYPES and not at) or typ == at:
+            if not contact_rows(adb, i):
+                cands.append(i)
+    return cands[0] if len(cands) == 1 else ""
 
 
 def _data_ids(adb, rid: str) -> list[str]:
@@ -185,7 +211,7 @@ def _insert_data(adb, rid: str, name: str, phones: list[str], emails: list[str])
         jobs.append((MT_MAIL, [_bind("data1", "s", e), _bind("data2", "i", 1)]))
     for mt, binds in jobs:
         r = adb.shell(f"content insert --uri {CU}/data {_bind('raw_contact_id', 'i', rid)} {_bind('mimetype', 's', mt)} " + " ".join(binds), timeout=30)
-        if "Exception" in r.text or "Error" in r.text:
+        if _failed(r.text):
             err = r.text.strip()[:200]
     return err
 
@@ -207,22 +233,22 @@ def save_contact(adb, cid: str, name: str, phones: list[str], emails: list[str],
             adb.shell(f"content delete --uri {CU}/data --where " + _q("_id IN (" + ",".join(old) + ")"), timeout=60)
         return cid, ""
     at, _, an = account.partition("|")
-    binds = (_bind("account_type", "s", at) + " " + _bind("account_name", "s", an)) if at else ""
+    binds = (_bind("account_type", "s", at) + " " + _bind("account_name", "s", an)) if at else "--bind account_type:n: --bind account_name:n:"
+    before = _raw_ids(adb)
     r = adb.shell(f"content insert --uri {CU}/raw_contacts {binds}".strip(), timeout=30)
-    if "Exception" in r.text or "Error" in r.text:
+    if _failed(r.text):
         return "", "Création refusée par le téléphone : " + r.text.strip()[:200]
-    out = adb.shell(f"content query --uri {CU}/raw_contacts --projection _id --sort \"_id DESC\"", timeout=60).out
-    m = re.search(r"_id=(\d+)", out)
-    if not m:
-        return "", "Contact créé mais introuvable."
-    return m.group(1), _insert_data(adb, m.group(1), name, phones, emails)
+    nid = _new_raw(adb, before, at)
+    if not nid:
+        return "", "Contact créé mais son identifiant n'a pas pu être déterminé avec certitude : rien n'a été modifié."
+    return nid, _insert_data(adb, nid, name, phones, emails)
 
 
 def delete_contact(adb, cid: str) -> str:
     if not cid.isdigit():
         raise ValueError("Identifiant invalide")
     r = adb.shell(f"content delete --uri {CU}/raw_contacts --where " + _q(f"_id={cid}"), timeout=60)
-    return "" if "Exception" not in r.text else r.text.strip()[:200]
+    return "" if not _failed(r.text) else r.text.strip()[:200]
 
 
 # ======================================================================= état root / bootloader (lecture seule)
@@ -246,3 +272,116 @@ def root_status(adb) -> dict:
             "bootloader": "verrouillé" if locked and not unlocked else "déverrouillé" if unlocked else "inconnu",
             "oem_unlock_allowed": {"1": True, "0": False}.get(oem),
             "samsung": brand == "samsung", "knox_tripped": knox == "1" if knox else None}
+
+
+# ---------------------------------------------------------------------- changer le compte d'un contact
+COLS = ["mimetype"] + [f"data{i}" for i in range(1, 11)]
+SKIP_MT = ("photo", "group_membership", "contact_misc", "identity", "vnd.com.whatsapp", "com.google.android.apps.tachyon", "vnd.com.samsung")
+SYSTEM_ACCOUNTS = ("com.whatsapp", "com.google.android.apps.tachyon", "com.facebook", "org.thoughtcrime", "com.skype")
+
+
+def parse_kv(block: str, cols: list[str]) -> dict:
+    """Une ligne de `content query` : colonnes dans l'ordre demandé, valeurs pouvant contenir des virgules."""
+    out, pos = {}, 0
+    marks = []
+    for c in cols:
+        i = block.find(("" if not marks else ", ") + c + "=", pos)
+        if i < 0:
+            continue
+        marks.append((c, i + (0 if not marks else 2) + len(c) + 1, i))
+        pos = i + 1
+    for n, (c, start, _) in enumerate(marks):
+        end = marks[n + 1][2] if n + 1 < len(marks) else len(block)
+        v = block[start:end].rstrip(", \r\n") if n + 1 < len(marks) else block[start:].strip()
+        out[c] = "" if v == "NULL" else v
+    return out
+
+
+def contact_rows(adb, rid: str) -> list[dict]:
+    raw = adb.shell(f"content query --uri {CU}/data --projection {':'.join(COLS)} --where " + _q(f"raw_contact_id={rid}"), timeout=60).out
+    return [parse_kv(b.strip(), COLS) for b in _rows(raw)]
+
+
+def move_contact(adb, cid: str, account: str) -> tuple[str, str, list[str]]:
+    """Recopie le contact dans un autre compte puis supprime l'original, seulement si la copie est complète.
+    -> (nouvel id, erreur, éléments non copiés). La photo et les groupes ne peuvent pas être copiés par adb."""
+    if not cid.isdigit():
+        raise ValueError("Identifiant invalide")
+    at = account.partition("|")[0]
+    if at.startswith(SYSTEM_ACCOUNTS):
+        raise ValueError("Ce compte est géré par une application : on ne peut pas y déplacer de contact.")
+    rows = contact_rows(adb, cid)
+    if not rows:
+        return "", "Contact introuvable ou illisible.", []
+    lost = sorted({r["mimetype"].split("/")[-1] for r in rows if any(x in r["mimetype"] for x in SKIP_MT)})
+    keep = [r for r in rows if r["mimetype"] and not any(x in r["mimetype"] for x in SKIP_MT)]
+    if not any(r["mimetype"] in (MT_NAME, MT_PHONE, MT_MAIL) for r in keep):
+        return "", "Rien à copier.", []
+    binds = (_bind("account_type", "s", at) + " " + _bind("account_name", "s", account.partition("|")[2])) if at else "--bind account_type:n: --bind account_name:n:"
+    before = _raw_ids(adb)
+    r0 = adb.shell(f"content insert --uri {CU}/raw_contacts {binds}".strip(), timeout=30)
+    if _failed(r0.text):
+        return "", "Création refusée par le téléphone : " + r0.text.strip()[:200], lost
+    nid = _new_raw(adb, before, at)
+    if not nid or nid == cid:
+        return "", "Nouveau contact introuvable avec certitude : rien n'a été copié ni supprimé.", lost
+    failed = 0
+    for r in keep:
+        b = [_bind("raw_contact_id", "i", nid), _bind("mimetype", "s", r["mimetype"])] + [_bind(c, "s", r[c]) for c in COLS[1:] if r.get(c)]
+        o = adb.shell(f"content insert --uri {CU}/data " + " ".join(b), timeout=30)
+        failed += 1 if _failed(o.text) else 0
+    copied = len([r for r in contact_rows(adb, nid) if r["mimetype"] in {k["mimetype"] for k in keep}])
+    if failed or copied < len(keep):
+        adb.shell(f"content delete --uri {CU}/raw_contacts --where " + _q(f"_id={nid}"), timeout=60)     # on annule la copie, l'original est intact
+        return "", f"Copie incomplète ({copied}/{len(keep)}) : l'original est conservé, la copie a été annulée.", lost
+    err = delete_contact(adb, cid)
+    return nid, ("Copie faite mais l'original n'a pas pu être supprimé : " + err if err else ""), lost
+
+
+# ---------------------------------------------------------------------- fusion de contacts
+MERGE_MT = ("phone_v2", "email_v2", "postal-address_v2", "website", "event", "relation", "im", "sip_address", "nickname")
+
+
+def _norm(mt: str, v: str) -> str:
+    v = (v or "").strip().lower()
+    return key(v) if mt.endswith("phone_v2") else v
+
+
+def merge_contacts(adb, primary: str, others: list[str]) -> dict:
+    """Ajoute au contact « principal » les téléphones, e-mails, adresses… des autres (sans doublon), vérifie, puis supprime les autres.
+    Le nom et la photo du principal sont conservés. Rien n'est supprimé si l'ajout n'est pas vérifié."""
+    ids = [primary] + others
+    if not all(i.isdigit() for i in ids) or len(set(ids)) != len(ids) or not others:
+        raise ValueError("Sélection invalide")
+    have = {(r["mimetype"], _norm(r["mimetype"], r["data1"])) for r in contact_rows(adb, primary) if r["data1"]}
+    prim_rows = contact_rows(adb, primary)
+    has_org = any(r["mimetype"].endswith("organization") and r["data1"] for r in prim_rows)
+    todo, skipped = [], []
+    for o in others:
+        rows = contact_rows(adb, o)
+        if not rows:
+            raise ValueError(f"Le contact {o} est illisible : fusion annulée.")
+        for r in rows:
+            mt = r["mimetype"]
+            short = mt.split("/")[-1]
+            if short in MERGE_MT or (short == "organization" and not has_org and r["data1"]):
+                k = (mt, _norm(mt, r["data1"]))
+                if r["data1"] and k not in have:
+                    have.add(k)
+                    todo.append(r)
+                    has_org = has_org or short == "organization"
+            elif short in ("note",) and r["data1"]:
+                skipped.append("note")
+    added = 0
+    for r in todo:
+        b = [_bind("raw_contact_id", "i", primary), _bind("mimetype", "s", r["mimetype"])] + [_bind(c, "s", r[c]) for c in COLS[1:] if r.get(c)]
+        o = adb.shell(f"content insert --uri {CU}/data " + " ".join(b), timeout=30)
+        if _failed(o.text):
+            raise RuntimeError("Ajout refusé par le téléphone, rien n'a été supprimé : " + o.text.strip()[:150])
+        added += 1
+    after = {(r["mimetype"], _norm(r["mimetype"], r["data1"])) for r in contact_rows(adb, primary)}
+    missing = [r for r in todo if (r["mimetype"], _norm(r["mimetype"], r["data1"])) not in after]
+    if missing:
+        raise RuntimeError(f"Vérification échouée ({len(missing)} élément(s) absents) : rien n'a été supprimé.")
+    errs = [delete_contact(adb, o) for o in others]
+    return {"added": added, "deleted": len(others) - len([e for e in errs if e]), "errors": [e for e in errs if e], "skipped": sorted(set(skipped))}
