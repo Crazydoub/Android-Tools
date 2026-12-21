@@ -115,7 +115,12 @@ async function SCREEN_WS(body) {
   if (!ws.installed) { box.append(h('div', { class: 'card' }, h('h2', {}, 'ws-scrcpy n\'est pas installé'), h('p', {}, 'Il demande Node.js et plusieurs minutes de compilation. Le « Flux vidéo » intégré fait la même chose sans rien installer de plus.'),
     h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => setupDialog(true) }, 'Ouvrir l\'assistant d\'installation'), h('a', { class: 'btn', href: '#screen' }, 'Utiliser le flux intégré')))); return; }
   try { const r = await api('/api/ws/start', {}); await new Promise((x) => setTimeout(x, 2500));
-    box.append(h('iframe', { src: `http://127.0.0.1:${r.port}/`, title: 'ws-scrcpy', style: 'width:100%;height:78vh;border:1px solid var(--line);border-radius:16px;background:#111' })); } catch (e) { fail(e); }
+    // lien direct vers le flux (lecteur WebCodecs, ajusté à la fenêtre) : pas de clic dans la liste, le menu de droite de ws-scrcpy est conservé
+    const base = `127.0.0.1:${r.port}`, udid = st.current || '';
+    const wsUrl = `ws://${base}/?action=proxy-adb&remote=${encodeURIComponent('tcp:8886')}&udid=${encodeURIComponent(udid)}`;
+    const hash = '#!' + new URLSearchParams({ action: 'stream', udid, player: 'webcodecs', ws: wsUrl, fitToScreen: 'true' }).toString();
+    box.append(h('iframe', { src: `http://${base}/${udid ? hash : ''}`, title: 'ws-scrcpy', allow: 'clipboard-read; clipboard-write', style: 'width:100%;height:82vh;border:1px solid var(--line);border-radius:16px;background:#111' }),
+      h('div', { class: 'row', style: 'margin-top:8px' }, h('a', { class: 'btn small', target: '_blank', rel: 'noopener noreferrer', href: `http://${base}/` }, 'Liste des appareils ws-scrcpy'), h('small', {}, 'Le lecteur WebCodecs est lancé automatiquement.'))); } catch (e) { fail(e); }
   return () => api('/api/ws/stop', {}).catch(() => {});
 }
 
