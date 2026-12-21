@@ -13,7 +13,8 @@ from pathlib import Path
 
 from .adb import ROOT, download_platform_tools, find_adb
 
-VENDOR = ROOT / "vendor"
+# npm passe par cmd.exe, qui refuse les chemins réseau (UNC) : on installe sur le disque local
+VENDOR = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "AndroidTools" / "vendor"
 WS_DIR = VENDOR / "ws-scrcpy"
 WS_URL = "https://github.com/NetrisTV/ws-scrcpy/archive/refs/heads/master.zip"
 FLAG = ROOT / "data" / "setup.json"
@@ -113,7 +114,7 @@ def _install_ws(log) -> bool:
     env = dict(os.environ)
     env["PATH"] = str(nd) + os.pathsep + env.get("PATH", "")
     npm = str(nd / "npm.cmd") if (nd / "npm.cmd").exists() else "npm"
-    VENDOR.mkdir(exist_ok=True)
+    VENDOR.mkdir(parents=True, exist_ok=True)
     log("Téléchargement de ws-scrcpy (github.com/NetrisTV/ws-scrcpy)…")
     with urllib.request.urlopen(WS_URL, timeout=180) as r:
         data = r.read()
