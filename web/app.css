@@ -74,7 +74,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:30px}
 .seg button{border:0;background:transparent;min-height:38px;padding:6px 14px}
 .seg button[aria-pressed=true]{background:var(--panel);box-shadow:var(--shadow);color:var(--accent)}
 .list{display:flex;flex-direction:column}
-.item{display:flex;align-items:center;gap:12px;padding:10px 12px;border-bottom:1px solid var(--line);min-height:56px}
+.item{flex:none;display:flex;align-items:center;gap:12px;padding:10px 12px;border-bottom:1px solid var(--line);min-height:56px}
 .item:last-child{border:0}.item .grow{flex:1;min-width:0}
 .item .name{font-weight:600}
 .avatar{width:40px;height:40px;border-radius:12px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-weight:700;flex:none}
@@ -114,3 +114,5 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .card canvas.phone{background:#000}
 
 .letters{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 12px}.letters button{min-width:32px;padding:4px 8px}.letters button[disabled]{opacity:.3;cursor:default}
+
+.dupc{padding:2px 0}.dupc small{display:block;color:var(--muted,#8a90a6);overflow-wrap:anywhere}
