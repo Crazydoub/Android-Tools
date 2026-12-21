@@ -1,0 +1,9 @@
+# données locales et générées
+data/
+logs/
+vendor/
+platform-tools/
+scrcpy/
+__pycache__/
+*.pyc
+.claude/
