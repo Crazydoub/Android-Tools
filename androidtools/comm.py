@@ -223,3 +223,26 @@ def delete_contact(adb, cid: str) -> str:
         raise ValueError("Identifiant invalide")
     r = adb.shell(f"content delete --uri {CU}/raw_contacts --where " + _q(f"_id={cid}"), timeout=60)
     return "" if "Exception" not in r.text else r.text.strip()[:200]
+
+
+# ======================================================================= état root / bootloader (lecture seule)
+def root_status(adb) -> dict:
+    def prop(k):
+        return adb.shell(f"getprop {k}").out.strip()
+    p = {k: prop(k) for k in ("ro.product.brand", "ro.product.model", "ro.build.version.release", "ro.build.version.security_patch", "ro.boot.verifiedbootstate",
+                              "ro.boot.flash.locked", "ro.boot.vbmeta.device_state", "ro.boot.warranty_bit", "ro.warranty_bit", "ro.build.tags", "ro.debuggable", "ro.secure")}
+    su = adb.shell("ls /system/xbin/su /system/bin/su /sbin/su /system/sbin/su /vendor/bin/su /su/bin/su 2>/dev/null").out.strip()
+    pk = installed(adb)
+    managers = [n for k, n in (("com.topjohnwu.magisk", "Magisk"), ("io.github.vvb2060.magisk", "Magisk"), ("me.weishu.kernelsu", "KernelSU"), ("eu.chainfire.supersu", "SuperSU"),
+                               ("com.noshufou.android.su", "Superuser")) if k in pk]
+    oem = adb.shell("settings get global oem_unlock_allowed").out.strip()
+    locked = p["ro.boot.flash.locked"] == "1" or p["ro.boot.vbmeta.device_state"] == "locked" or p["ro.boot.verifiedbootstate"] == "green"
+    unlocked = p["ro.boot.flash.locked"] == "0" or p["ro.boot.vbmeta.device_state"] == "unlocked" or p["ro.boot.verifiedbootstate"] == "orange"
+    rooted = bool(su) or bool(managers) or p["ro.debuggable"] == "1" and p["ro.secure"] == "0"
+    brand = p["ro.product.brand"].lower()
+    knox = p["ro.boot.warranty_bit"] or p["ro.warranty_bit"]
+    return {"props": p, "brand": p["ro.product.brand"], "model": p["ro.product.model"], "android": p["ro.build.version.release"], "patch": p["ro.build.version.security_patch"],
+            "rooted": rooted, "su": su, "managers": managers,
+            "bootloader": "verrouillé" if locked and not unlocked else "déverrouillé" if unlocked else "inconnu",
+            "oem_unlock_allowed": {"1": True, "0": False}.get(oem),
+            "samsung": brand == "samsung", "knox_tripped": knox == "1" if knox else None}

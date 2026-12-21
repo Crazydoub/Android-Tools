@@ -280,6 +280,24 @@ PAGE.ctc = async (body) => {
   draw();
 };
 
+/* ======================= Root et bootloader (information seulement) ======================= */
+PAGE.root = async (body) => {
+  const r = await api('/api/root'); const row = (k, v, cls) => h('div', { class: 'item' }, h('div', { class: 'grow' }, h('div', { class: 'name' }, k)), h('span', { class: 'pill ' + (cls || '') }, v));
+  const oem = r.oem_unlock_allowed === true ? 'Activé' : r.oem_unlock_allowed === false ? 'Désactivé' : 'Inconnu / absent';
+  body.append(h('div', { class: 'notice' }, 'Page d\'information uniquement : Android Tools ne déverrouille rien et ne modifie rien. Rooter est une opération risquée, à faire seulement en connaissance de cause.'),
+    h('div', { class: 'card', style: 'margin-top:14px' }, h('h2', {}, `${r.brand} ${r.model}`), h('div', { class: 'list' },
+      row('Android', r.android + (r.patch ? ' · correctif ' + r.patch : '')), row('Root', r.rooted ? 'Déjà rooté' + (r.managers.length ? ' (' + r.managers.join(', ') + ')' : '') : 'Non rooté', r.rooted ? 'warn' : 'ok'),
+      row('Bootloader', r.bootloader, r.bootloader === 'verrouillé' ? 'ok' : 'warn'), row('« Déverrouillage OEM » (options pour développeurs)', oem),
+      r.samsung ? row('Knox (garantie Samsung)', r.knox_tripped === null ? 'Inconnu' : r.knox_tripped ? 'Déjà déclenché (0x1)' : 'Intact (0x0)', r.knox_tripped ? 'warn' : 'ok') : null)),
+    h('div', { class: 'card', style: 'margin-top:14px' }, h('h2', {}, 'Ce que ça implique'),
+      ...['Déverrouiller le bootloader efface toutes les données du téléphone (sauvegardez avant).', 'Certaines applications refusent de fonctionner sur un téléphone rooté ou déverrouillé : banque, paiement sans contact, France Identité, Netflix HD, certains jeux.',
+        'Garantie : le constructeur peut la refuser. Sur Samsung, le déverrouillage déclenche Knox de façon définitive : Samsung Pay et Samsung Health peuvent cesser de fonctionner pour toujours.', 'Une mauvaise manipulation peut rendre le téléphone inutilisable (« brique »), et le root diminue la sécurité (applications malveillantes, mises à jour plus difficiles).',
+        'Il n\'existe pas de méthode universelle : elle dépend du modèle, de la version d\'Android et parfois de l\'opérateur (certains modèles Samsung achetés chez un opérateur ne sont pas déverrouillables).'].map((t) => h('p', { style: 'color:var(--text)' }, '• ' + t))),
+    h('div', { class: 'card', style: 'margin-top:14px' }, h('h2', {}, 'Si vous voulez vraiment le faire'),
+      h('p', {}, 'Cherchez la procédure de votre modèle exact sur un forum reconnu (XDA) et suivez-la à la lettre, pas à pas, avec une sauvegarde complète. Rien de tout cela n\'est automatisé ici.'),
+      h('a', { class: 'btn', target: '_blank', rel: 'noopener noreferrer', href: 'https://www.google.com/search?q=' + encodeURIComponent(`${r.brand} ${r.model} root bootloader xda`) }, '🔎 Chercher la procédure de mon modèle')));
+};
+
 /* ======================= Sécurité et vie privée ======================= */
 PAGE.audit = async (body) => {
   const out = h('div', {}); const sel = h('select', { 'aria-label': 'Filtrer par autorisation' });

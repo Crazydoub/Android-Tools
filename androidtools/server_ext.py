@@ -830,3 +830,9 @@ def ctc_delete(b):
         raise ApiError("Suppression refusée par le téléphone : " + err, 500)
     S.contacts = []
     return {"ok": True}
+
+
+@route("GET", "/api/root")
+def root_info(_):
+    need_device()
+    return comm.root_status(S.adb)
