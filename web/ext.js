@@ -218,20 +218,21 @@ PAGE.comm = async (body) => {
   let cur = localStorage.getItem('ctab') || 'sms';
   const appSel = (list, lab) => h('select', { 'aria-label': lab }, h('option', { value: '' }, list.length ? 'Application par défaut' : 'Aucune application détectée'), ...list.map((a) => h('option', { value: a.pkg, selected: !!a.default }, a.name + (a.default ? ' (par défaut)' : ''))));
   const SMS = async () => {
-    const sel = appSel(apps.sms, 'Application SMS'); const num = h('input', { type: 'tel', placeholder: 'Numéro (ex. +33612345678)', 'aria-label': 'Numéro' }); const txt = h('textarea', { placeholder: 'Votre message…', 'aria-label': 'Message' });
+    const sel = appSel(apps.sms, 'Application SMS'); const dl = h('datalist', { id: 'ctc' }); const num = h('input', { type: 'tel', list: 'ctc', placeholder: 'Numéro ou nom du contact', 'aria-label': 'Numéro ou contact' });
+    api('/api/contacts').then((cs) => dl.replaceChildren(...cs.map((c) => h('option', { value: c.number }, c.name)))).catch(() => {}); const txt = h('textarea', { placeholder: 'Votre message…', 'aria-label': 'Message' });
     const conv = h('div', { class: 'list card', style: 'padding:6px;max-height:60vh;overflow:auto' }); const thread = h('div', { class: 'card', style: 'max-height:60vh;overflow:auto' }, h('div', { class: 'empty' }, 'Choisissez une conversation.'));
     let data = null; const d = (t) => new Date(t).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
-    const open = (c) => { num.value = c.address; thread.replaceChildren(h('h3', {}, c.address), ...data.messages.filter((m) => m.address === c.address).reverse().map((m) =>
+    const open = (c) => { num.value = c.address; thread.replaceChildren(h('h3', {}, c.name || c.address, c.name ? h('small', { style: 'margin-left:8px' }, c.address) : null), ...data.messages.filter((m) => m.address === c.address).reverse().map((m) =>
       h('div', { class: 'item', style: 'flex-direction:column;align-items:' + (m.type === 1 ? 'flex-start' : 'flex-end') }, h('div', { style: 'max-width:80%;padding:8px 12px;border-radius:14px;background:' + (m.type === 1 ? 'var(--panel2)' : 'var(--accent)') + ';color:' + (m.type === 1 ? 'var(--text)' : '#fff') + ';white-space:pre-wrap' }, m.body), h('small', {}, d(m.date) + ' · ' + m.kind)))); thread.scrollTop = thread.scrollHeight; };
     const load = async () => { try { data = await api('/api/sms?box=all&limit=300'); } catch (e) { return fail(e); }
       conv.replaceChildren(...(data.conversations.length ? data.conversations.map((c) => h('button', { class: 'item', style: 'width:100%;text-align:left;border:0', onclick: () => open(c) }, h('div', { class: 'avatar', 'aria-hidden': 'true' }, '💬'),
-        h('div', { class: 'grow' }, h('div', { class: 'name' }, c.address, c.unread ? h('span', { class: 'pill warn', style: 'margin-left:6px' }, c.unread + ' non lu(s)') : null), h('small', {}, c.last.body.slice(0, 70))))) : [h('div', { class: 'empty' }, data.error ? h('div', { class: 'notice' }, data.error + ' Vous pouvez quand même écrire un message ci-contre.') : 'Aucun SMS.')])); };
+        h('div', { class: 'grow' }, h('div', { class: 'name' }, c.name || c.address, c.unread ? h('span', { class: 'pill warn', style: 'margin-left:6px' }, c.unread + ' non lu(s)') : null), h('small', {}, (c.name ? c.address + ' · ' : '') + c.last.body.slice(0, 70))))) : [h('div', { class: 'empty' }, data.error ? h('div', { class: 'notice' }, data.error + ' Vous pouvez quand même écrire un message ci-contre.') : 'Aucun SMS.')])); };
     const go = async (send) => { if (!num.value.trim() || !txt.value.trim()) return toast('Numéro et message requis.', true);
       if (send && !await ask('Envoyer ce SMS ?', `À ${num.value} : « ${txt.value.slice(0, 120)} »`, 'Envoyer')) return;
       try { const r = await api('/api/sms/compose', { number: num.value, text: txt.value, pkg: sel.value, send }); toast(send ? (r.sent ? 'SMS envoyé' : r.note) : 'Brouillon ouvert sur le téléphone'); if (r.sent) { txt.value = ''; setTimeout(load, 2500); } } catch (e) { fail(e); } };
     inner.replaceChildren(h('p', { class: 'lead' }, 'Lisez vos SMS sur le PC et écrivez avec l\'application SMS de votre choix. Pour des envois en série, utilisez « Messages automatiques ».'),
       h('div', { class: 'two' }, h('div', { class: 'stack' }, h('div', { class: 'row' }, h('button', { onclick: load }, '🔄 Actualiser')), conv),
-        h('div', { class: 'stack' }, thread, h('div', { class: 'card stack' }, h('h3', {}, 'Écrire'), h('label', { class: 'f' }, 'Application', sel), num, txt,
+        h('div', { class: 'stack' }, thread, h('div', { class: 'card stack' }, h('h3', {}, 'Écrire'), h('label', { class: 'f' }, 'Application', sel), num, dl, txt,
           h('div', { class: 'row' }, h('button', { onclick: () => go(false) }, 'Ouvrir le brouillon sur le téléphone'), h('button', { class: 'primary', onclick: () => go(true) }, 'Envoyer'))))),
       h('div', { class: 'notice' }, 'La lecture dépend du téléphone : certains constructeurs bloquent l\'accès aux SMS par adb. L\'envoi simule un appui sur « Envoyer » : le téléphone doit être déverrouillé.'));
     load();
@@ -249,6 +250,34 @@ PAGE.comm = async (body) => {
   };
   const draw = async () => { localStorage.setItem('ctab', cur); tab.replaceChildren(h('button', { 'aria-pressed': cur === 'sms', onclick: () => { cur = 'sms'; draw(); } }, `SMS (${apps.sms.length} appli)`), h('button', { 'aria-pressed': cur === 'mail', onclick: () => { cur = 'mail'; draw(); } }, `E-mails (${apps.mail.length} appli)`)); await (cur === 'sms' ? SMS : MAIL)(); };
   body.append(h('div', { class: 'row sticky' }, tab), inner); await draw();
+};
+
+/* ======================= Répertoire ======================= */
+PAGE.ctc = async (body) => {
+  let data = await api('/api/ctc'); let acc = localStorage.getItem('cacc') || ''; let q = '';
+  const list = h('div', { class: 'list card', style: 'padding:6px' }), cnt = h('span', { class: 'pill' }); const accSel = h('select', { 'aria-label': 'Compte' });
+  const edit = (c) => { const d = $('#dlg'); c = c || { id: '', name: '', phones: [''], emails: [] };
+    const name = h('input', { type: 'text', value: c.name, placeholder: 'Nom', 'aria-label': 'Nom' }); const ph = h('textarea', { style: 'min-height:60px', placeholder: 'Téléphones (un par ligne)', 'aria-label': 'Téléphones' }, c.phones.join('\n'));
+    const em = h('textarea', { style: 'min-height:50px', placeholder: 'E-mails (un par ligne)', 'aria-label': 'E-mails' }, c.emails.join('\n'));
+    const sel = h('select', { 'aria-label': 'Enregistrer dans' }, h('option', { value: '' }, 'Téléphone (local, non synchronisé)'), ...data.accounts.filter((a) => a.key !== '|').map((a) => h('option', { value: a.key, selected: a.key === acc }, a.label)));
+    d.replaceChildren(h('h2', {}, c.id ? 'Modifier le contact' : 'Nouveau contact'), h('div', { class: 'stack' }, name, ph, em, c.id ? h('small', {}, 'Compte : ' + c.account_label) : h('label', { class: 'f' }, 'Enregistrer dans', sel)),
+      h('div', { class: 'actions' }, h('button', { onclick: () => d.close() }, 'Annuler'), h('button', { class: 'primary', onclick: async () => { try {
+        await api('/api/ctc/save', { id: c.id, name: name.value, phones: ph.value.split('\n'), emails: em.value.split('\n'), account: sel.value }); d.close(); toast('Contact enregistré'); data = await api('/api/ctc'); draw(); } catch (e) { fail(e); } } }, 'Enregistrer'))); d.onclose = null; d.showModal(); };
+  const del = async (c) => { if (!await ask('Supprimer ce contact ?', `« ${c.name || c.phones[0] || 'Sans nom'} » (${c.account_label}) sera supprimé du téléphone et de son compte synchronisé.`, 'Supprimer', true)) return;
+    try { await api('/api/ctc/delete', { id: c.id }); toast('Contact supprimé'); data = await api('/api/ctc'); draw(); } catch (e) { fail(e); } };
+  const draw = () => { const t = q.toLowerCase();
+    accSel.replaceChildren(h('option', { value: '' }, `Tous les comptes (${data.contacts.length})`), ...data.accounts.map((a) => h('option', { value: a.key, selected: a.key === acc }, `${a.label} (${a.count})`)));
+    const rows = data.contacts.filter((c) => (!acc || c.account === acc) && (!t || (c.name + ' ' + c.phones.join(' ') + ' ' + c.emails.join(' ')).toLowerCase().includes(t)));
+    cnt.textContent = rows.length + ' contact(s)';
+    list.replaceChildren(...(rows.length ? rows.slice(0, 300).map((c) => h('div', { class: 'item' }, h('div', { class: 'avatar', 'aria-hidden': 'true' }, (c.name || '?')[0].toUpperCase()),
+      h('div', { class: 'grow' }, h('div', { class: 'name' }, c.name || '(sans nom)', c.starred ? ' ⭐' : '', ' ', h('span', { class: 'pill' }, c.account_label)), h('div', {}, [...c.phones, ...c.emails].join(' · ')), tech('id ' + c.id)),
+      h('button', { class: 'small', onclick: () => edit(c) }, 'Modifier'), h('button', { class: 'small danger', onclick: () => del(c) }, '🗑'))) : [h('div', { class: 'empty' }, 'Aucun contact.')]));
+    if (rows.length > 300) list.append(h('div', { class: 'empty' }, 'Affinez la recherche pour voir les autres contacts.')); };
+  accSel.onchange = () => { acc = accSel.value; localStorage.setItem('cacc', acc); draw(); };
+  body.append(h('p', { class: 'lead' }, 'Votre répertoire, par compte (Gmail, Samsung, téléphone…). Les modifications sont appliquées directement sur le téléphone et se synchronisent avec le compte.'),
+    h('div', { class: 'row sticky' }, accSel, h('input', { type: 'search', placeholder: 'Rechercher un nom, numéro, e-mail…', 'aria-label': 'Rechercher', oninput: (e) => { q = e.target.value; draw(); }, style: 'flex:1;min-width:200px' }), cnt, h('button', { class: 'primary', onclick: () => edit() }, '➕ Nouveau')),
+    list, h('div', { class: 'notice', style: 'margin-top:12px' }, 'Selon le constructeur, Android peut refuser la modification ou la suppression par adb : un message l\'indiquera et rien ne sera perdu.'));
+  draw();
 };
 
 /* ======================= Sécurité et vie privée ======================= */

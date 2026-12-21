@@ -100,3 +100,21 @@ class CommTests(unittest.TestCase):
         self.assertEqual(rows[1]["kind"], "envoyé")
         c = comm.conversations(rows)
         self.assertEqual(c[0]["unread"], 1)
+
+
+class LinkTests(unittest.TestCase):
+    def test_link_contacts(self):
+        from androidtools import comm, messaging as m
+        rows = [{"address": "0612345678", "read": True, "type": 1, "date": 1, "body": "a"}, {"address": "Banque", "read": True, "type": 1, "date": 2, "body": "b"}]
+        comm.link_contacts(rows, [m.Contact("Alice", "+33612345678")])
+        self.assertEqual(rows[0]["name"], "Alice")
+        self.assertEqual(rows[1]["name"], "")
+        self.assertEqual(comm.conversations(rows)[1]["name"], "Alice")
+
+
+class ContactTests(unittest.TestCase):
+    def test_account_label(self):
+        from androidtools import comm
+        self.assertTrue(comm.account_label("com.google", "a@gmail.com").startswith("Gmail"))
+        self.assertEqual(comm.account_label("", ""), "Téléphone")
+        self.assertTrue(comm.account_label("com.samsung.android.mobileservice", "x").startswith("Samsung"))

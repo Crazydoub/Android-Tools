@@ -125,15 +125,15 @@ def _install_ws(log) -> bool:
     if not src:
         return False
     src.rename(WS_DIR)
-    log("npm install (plusieurs minutes)…")
-    if _run([npm, "install"], log, cwd=WS_DIR, env=env, timeout=1500) != 0:
+    log("npm install (plusieurs minutes ; scripts natifs ignorés : le terminal distant de ws-scrcpy sera indisponible)…")
+    if _run([npm, "install", "--ignore-scripts", "--no-audit", "--no-fund"], log, cwd=WS_DIR, env=env, timeout=1500) != 0:
         return False
     log("Compilation…")
     if _run([npm, "run", "dist:prod"], log, cwd=WS_DIR, env=env, timeout=1500) != 0:
         return False
     dist = WS_DIR / "dist"
     if (dist / "package.json").exists():
-        _run([npm, "install", "--omit=dev"], log, cwd=dist, env=env, timeout=1500)
+        _run([npm, "install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], log, cwd=dist, env=env, timeout=1500)
     return ws_installed()
 
 

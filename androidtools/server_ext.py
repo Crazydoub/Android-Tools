@@ -737,6 +737,12 @@ def comm_apps(_):
 def sms_list(q):
     need_device()
     rows, err = comm.list_sms(S.adb, q.get("box", "all"), int(q.get("limit", 200)))
+    if not S.contacts:
+        try:
+            S.contacts, _ = msg.load_contacts(S.adb)
+        except Exception:
+            pass
+    comm.link_contacts(rows, S.contacts)
     return {"conversations": comm.conversations(rows), "messages": rows, "error": err}
 
 
@@ -791,3 +797,36 @@ def mail_notifs(_):
     """Seul moyen de « lire » les e-mails sans accès aux applications : leurs notifications actuelles."""
     need_device()
     return [n for n in notifs({}) if n["pkg"] in comm.MAIL_APPS]
+
+
+# ================================================================== répertoire
+@route("GET", "/api/ctc")
+def ctc_list(_):
+    need_device()
+    return comm.load_contacts_full(S.adb)
+
+
+@route("POST", "/api/ctc/save")
+def ctc_save(b):
+    need_device()
+    try:
+        cid, err = comm.save_contact(S.adb, str(b.get("id", "")), b.get("name", ""), list(b.get("phones", [])), list(b.get("emails", [])), b.get("account", ""))
+    except ValueError as e:
+        raise ApiError(str(e))
+    if err:
+        raise ApiError(err, 500)
+    S.contacts = []          # le répertoire de la page Messages sera relu
+    return {"ok": True, "id": cid}
+
+
+@route("POST", "/api/ctc/delete")
+def ctc_delete(b):
+    need_device()
+    try:
+        err = comm.delete_contact(S.adb, str(b.get("id", "")))
+    except ValueError as e:
+        raise ApiError(str(e))
+    if err:
+        raise ApiError("Suppression refusée par le téléphone : " + err, 500)
+    S.contacts = []
+    return {"ok": True}
