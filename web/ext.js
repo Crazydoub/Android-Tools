@@ -14,7 +14,7 @@ async function openAbout() {
   d.onclose = null; d.showModal();
 }
 (async () => { try { const a = await api('/api/about'); document.body.append(h('footer', { class: 'foot' }, a.copyright + ' · ', h('a', { href: a.website, target: '_blank', rel: 'noopener noreferrer' }, a.website.replace('https://', '')),
-  ' · YouTube / TikTok / Instagram : ' + a.brand)); } catch (e) { /* ignore */ } })();
+  ...a.socials.flatMap((x) => [' · ', x.url ? h('a', { href: x.url, target: '_blank', rel: 'noopener noreferrer' }, x.name) : x.name]))); } catch (e) { /* ignore */ } })();
 
 /* ======================= Installation des composants ======================= */
 async function setupDialog(force) {

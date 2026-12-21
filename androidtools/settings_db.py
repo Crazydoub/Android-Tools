@@ -148,10 +148,33 @@ def explain_ex(ns: str, key: str, value: str = "") -> tuple[str, str, str]:
         return (*KNOWN[key], "doc")
     if key in MORE:
         return (*MORE[key], "doc")
+    off = official().get((ns, key))
+    if off:
+        return off, "voir la description (valeurs indiquées dans le texte officiel)", "official"
     return infer(ns, key, value)
+
+
+_OFFICIAL: dict = {}
+
+
+def official() -> dict:
+    """Constantes officielles Settings.System/Secure/Global d'Android (AOSP, licence Apache 2.0), texte d'origine en anglais."""
+    if not _OFFICIAL:
+        import json
+        from pathlib import Path
+        try:
+            for r in json.loads((Path(__file__).with_name("aosp_settings.json")).read_text(encoding="utf-8")):
+                if r["doc"]:
+                    note = " [réglage interne d'Android, non destiné aux applications]" if r["hidden"] else ""
+                    dep = " [obsolète]" if r["dep"] else ""
+                    _OFFICIAL[(r["ns"], r["key"])] = "Documentation officielle Android (anglais) : " + r["doc"][:700] + note + dep
+        except (OSError, ValueError, KeyError):
+            pass
+        _OFFICIAL.setdefault(("", ""), "")
+    return _OFFICIAL
 
 
 def explain(ns: str, key: str, value: str = "") -> tuple[str, str, bool]:
     """-> (explication, valeurs possibles, documenté?)"""
     t, v, lvl = explain_ex(ns, key, value)
-    return t, v, lvl == "doc"
+    return t, v, lvl in ("doc", "official")

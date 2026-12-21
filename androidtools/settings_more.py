@@ -386,6 +386,14 @@ def infer(ns: str, key: str, value: str) -> tuple[str, str, str]:
     return txt, vals, "inferred"
 
 
+WORDS.update({"aod": "affichage toujours activé (AOD)", "psm": "mode économie d'énergie", "previous": "état précédent", "before": "avant", "after": "après",
+              "mode": "mode", "edge": "écran latéral (Edge)", "bixby": "Bixby", "knox": "Knox (sécurité Samsung)", "sec": "Samsung", "tw": "One UI (Samsung)",
+              "motion": "gestes", "palm": "geste de la paume", "swipe": "balayage", "double": "double", "tap": "toucher", "wake": "réveil", "wakeup": "réveil",
+              "glove": "mode gants", "ultra": "ultra", "game": "jeux", "gamemode": "mode jeu", "dex": "Samsung DeX", "multi": "multi-fenêtres", "window": "fenêtre",
+              "dolby": "Dolby Atmos", "adapt": "adaptatif", "adaptive": "adaptatif", "navigation": "navigation", "gesture": "gestes", "gestures": "gestes",
+              "vibration": "vibration", "haptic": "retour haptique", "ringtone": "sonnerie", "notification": "notification", "flash": "flash", "camera": "appareil photo"})
+
+
 SENSITIVE = [
     (r"lock|password|pin_|_pin|biometric|fingerprint|face_unlock|trust|encrypt|credential|keystore|screen_lock", "Sécurité et verrouillage : une erreur peut vous empêcher de déverrouiller le téléphone."),
     (r"location|gps|geofence", "Localisation : modifie qui peut connaître votre position."),

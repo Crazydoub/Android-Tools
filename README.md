@@ -50,5 +50,4 @@ Non testé sur un vrai appareil (aucun connecté pendant le développement) : l'
 Un assistant propose d'installer en une confirmation les composants manquants : adb (Google), scrcpy et Node.js (via winget) et ws-scrcpy (optionnel, GitHub). Rien n'est téléchargé sans votre accord ; l'écran en direct fonctionne sans Node ni ws-scrcpy.
 
 ## Copyright
-© 2026 Crazydoub — Crazymakers. Tous droits réservés. Site : https://crazymakers.fr — YouTube / TikTok / Instagram : Crazymakers.
-Les adresses exactes des chaînes sont à renseigner dans `androidtools/about.py`.
+© 2026 Crazydoub — Crazymakers. Tous droits réservés. Site : https://crazymakers.fr — [YouTube](https://www.youtube.com/@Crazymakers) · [TikTok](https://www.tiktok.com/@crazymakers) · [Instagram](https://www.instagram.com/crazymakers/)

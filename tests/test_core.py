@@ -118,3 +118,14 @@ class ContactTests(unittest.TestCase):
         self.assertTrue(comm.account_label("com.google", "a@gmail.com").startswith("Gmail"))
         self.assertEqual(comm.account_label("", ""), "Téléphone")
         self.assertTrue(comm.account_label("com.samsung.android.mobileservice", "x").startswith("Samsung"))
+
+
+class OfficialTests(unittest.TestCase):
+    def test_official_doc(self):
+        from androidtools.settings_db import explain_ex, official
+        self.assertGreater(len(official()), 500)
+        t, v, lvl = explain_ex("system", "end_button_behavior", "0")
+        self.assertIn(lvl, ("doc", "official"))
+        t, v, lvl = explain_ex("system", "aod_mode_before_psm", "1")
+        self.assertEqual(lvl, "inferred")
+        self.assertIn("AOD", t)

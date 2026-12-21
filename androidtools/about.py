@@ -7,7 +7,7 @@ COPYRIGHT = f"© {YEAR} {OWNER} — {BRAND}. Tous droits réservés."
 WEBSITE = "https://crazymakers.fr"
 # nom du compte ; url = None tant que l'adresse exacte n'est pas renseignée
 SOCIALS = [
-    {"name": "YouTube", "handle": "Crazymakers", "url": None},
-    {"name": "TikTok", "handle": "Crazymakers", "url": None},
-    {"name": "Instagram", "handle": "Crazymakers", "url": None},
+    {"name": "YouTube", "handle": "@Crazymakers", "url": "https://www.youtube.com/@Crazymakers"},
+    {"name": "TikTok", "handle": "@crazymakers", "url": "https://www.tiktok.com/@crazymakers"},
+    {"name": "Instagram", "handle": "@crazymakers", "url": "https://www.instagram.com/crazymakers/"},
 ]

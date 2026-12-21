@@ -4,3 +4,6 @@ Site : https://crazymakers.fr — YouTube / TikTok / Instagram : Crazymakers
 
 Ce programme pilote adb et scrcpy, logiciels libres appartenant à leurs auteurs respectifs
 (Android Open Source Project / Google, Genymobile). Il les télécharge depuis leurs sources officielles.
+
+Les descriptions officielles des réglages (androidtools/aosp_settings.json) proviennent des constantes de
+android.provider.Settings du projet Android Open Source Project, sous licence Apache 2.0.

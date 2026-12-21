@@ -491,7 +491,7 @@ PAGE.msgs = async (body) => {
 PAGE.settings = async (body) => {
   let ns = 'all', known = false, rows = [], cur = null, cat = '';
   const catSel = h('select', { 'aria-label': 'Catégorie de réglages', onchange: () => { cat = catSel.value; search(); } });
-  const LV = { doc: ['ok', 'Documenté'], inferred: ['warn', 'Déduit du nom'], unknown: ['', 'Non documenté'] };
+  const LV = { doc: ['ok', 'Documenté'], official: ['ok', 'Doc officielle Android (anglais)'], inferred: ['warn', 'Déduit du nom'], unknown: ['', 'Non documenté'] };
   const q = h('input', { type: 'search', placeholder: 'Rechercher : luminosité, wifi, batterie, animation…', 'aria-label': 'Rechercher un réglage' });
   const list = h('div', { class: 'list card', style: 'padding:4px;max-height:70vh;overflow:auto', role: 'listbox', 'aria-label': 'Réglages' });
   const detail = h('div', { class: 'card', style: 'position:sticky;top:12px', 'aria-live': 'polite' }, h('p', {}, 'Choisissez un réglage dans la liste.'));
@@ -516,7 +516,10 @@ PAGE.settings = async (body) => {
     detail.replaceChildren(h('h2', {}, title(x)), h('div', { class: 'row' }, h('span', { class: 'pill ' + LV[x.level][0] }, LV[x.level][1]), h('span', { class: 'pill' }, x.cat)),
       x.sensitive ? h('div', { class: 'notice', role: 'alert' }, h('b', {}, '⚠ Réglage sensible. '), x.sensitive) : null,
       h('p', {}, x.about), h('p', {}, h('b', {}, 'Valeurs possibles : '), x.values), tech(`${x.ns}/${x.key}`),
-      x.level === 'doc' ? null : h('a', { class: 'btn small', href: 'https://www.google.com/search?q=' + encodeURIComponent('android settings ' + x.key), target: '_blank', rel: 'noopener noreferrer' }, '🔍 Chercher ce réglage en ligne'),
+      x.level === 'official' ? h('a', { class: 'btn small', href: 'https://translate.google.com/?sl=en&tl=fr&op=translate&text=' + encodeURIComponent(x.about.replace(/^[^:]*: /, '').slice(0, 700)), target: '_blank', rel: 'noopener noreferrer' }, '🌐 Traduire en français') : null,
+      x.level === 'doc' ? null : h('div', { class: 'row' }, h('a', { class: 'btn small', href: 'https://www.google.com/search?q=' + encodeURIComponent('android settings ' + x.key), target: '_blank', rel: 'noopener noreferrer' }, '🔍 Chercher en ligne'),
+        h('button', { class: 'small', onclick: async () => { const q2 = `Que fait le réglage Android « ${x.key} » (table ${x.ns}) sur un téléphone ${st.devices.find((d) => d.serial === st.current)?.model?.replace(/_/g, ' ') || 'Android'} ? Valeurs possibles, effets, risques et comment le modifier.`;
+          try { await navigator.clipboard.writeText(q2); toast('Question copiée : collez-la dans l\'IA de votre choix'); } catch (e) { /* ignore */ } window.open('https://gemini.google.com/app', '_blank', 'noopener,noreferrer'); } }, '🤖 Demander à une IA')),
       h('details', { class: 'techbox' }, h('summary', {}, 'À propos de cet espace'), h('code', {}, x.ns_help || '')),
       isBool ? h('div', { class: 'switch' }, h('label', { for: 'bool' }, h('b', {}, 'Activé')), h('input', { type: 'checkbox', role: 'switch', id: 'bool', checked: x.value === '1', onchange: (e) => apply(e.target.checked ? '1' : '0') })) : null,
       h('label', { class: 'f', style: 'margin-top:10px' }, 'Valeur actuelle', val),
