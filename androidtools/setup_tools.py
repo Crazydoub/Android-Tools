@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import urllib.request
@@ -140,12 +141,29 @@ def _install_ws(log) -> bool:
 _ws: dict = {}
 
 
+def bind_local(dist: Path) -> bool:
+    """ws-scrcpy écoute par défaut sur toutes les interfaces : n'importe qui sur le réseau pourrait piloter le téléphone.
+    On force l'écoute sur 127.0.0.1 dans le fichier compilé."""
+    f = dist / "index.js"
+    if not f.exists():
+        return False
+    t = f.read_text(encoding="utf-8", errors="replace")
+    if "/*local*/" in t:
+        return True
+    t2, n = re.subn(r"\.listen\((\w+),\s*(?=function\b|\(\)\s*=>)", r'.listen(\1,"127.0.0.1"/*local*/,', t)
+    if n:
+        f.write_text(t2, encoding="utf-8")
+    return bool(n)
+
+
 def ws_start(log=print) -> int:
     if _ws.get("p") and _ws["p"].poll() is None:
         return 8000
     nd = node_dir()
     if not nd or not ws_installed():
         raise RuntimeError("ws-scrcpy n'est pas installé.")
+    if not bind_local(WS_DIR / "dist"):
+        raise RuntimeError("Impossible de restreindre ws-scrcpy à cet ordinateur (sécurité) : démarrage annulé.")
     env = dict(os.environ)
     env["PATH"] = str(nd) + os.pathsep + env.get("PATH", "")
     _ws["p"] = subprocess.Popen([str(nd / "node.exe"), "index.js"], cwd=WS_DIR / "dist", env=env, stdout=subprocess.DEVNULL,
